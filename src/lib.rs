@@ -25,6 +25,7 @@ pub enum AgentError {
 }
 
 // Modules
+pub mod agent;
 pub mod tools;
 pub mod utils;
 
