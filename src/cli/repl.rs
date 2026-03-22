@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::env;
 
 use anyhow::{Context, Result};
@@ -18,6 +19,7 @@ where
     H: PromptHook<M> + Clone + 'static,
 {
     let mut history = Vec::<Message>::new();
+    let mut enabled_skills = BTreeSet::<String>::new();
     let mut editor = DefaultEditor::new().context("failed to initialize line editor")?;
     let history_path = env::current_dir()
         .context("failed to determine current directory")?
@@ -63,6 +65,21 @@ where
             continue;
         }
 
+        if let Some(name) = prompt.strip_prefix(".skills show ").map(str::trim) {
+            show_skill(&skills, name);
+            continue;
+        }
+
+        if let Some(name) = prompt.strip_prefix(".skills enable ").map(str::trim) {
+            enable_skill(&skills, &mut enabled_skills, name);
+            continue;
+        }
+
+        if let Some(name) = prompt.strip_prefix(".skills disable ").map(str::trim) {
+            disable_skill(&mut enabled_skills, name);
+            continue;
+        }
+
         if matches!(prompt, ".clear" | "clear") {
             history.clear();
             println!("✅ Conversation history cleared");
@@ -72,8 +89,10 @@ where
         let _ = editor.add_history_entry(prompt);
         let _ = editor.save_history(&history_path);
 
+        let enriched_prompt = inject_enabled_skills(prompt, &skills, &enabled_skills);
+
         let response = agent
-            .prompt(prompt)
+            .prompt(enriched_prompt)
             .with_history(&mut history)
             .with_hook(hook.clone())
             .max_turns(DEFAULT_MAX_TURNS)
@@ -96,6 +115,9 @@ fn print_banner() {
     println!("Available commands:");
     println!("  .help    - Show this help message");
     println!("  .skills  - List loaded skills");
+    println!("  .skills show <name>     - Show a skill");
+    println!("  .skills enable <name>   - Enable a skill for future prompts");
+    println!("  .skills disable <name>  - Disable an enabled skill");
     println!("  .clear   - Clear conversation history");
     println!("  .exit    - Exit the agent");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
@@ -105,6 +127,9 @@ fn print_help() {
     println!("📖 Available Commands:");
     println!("  .help    - Show this help message");
     println!("  .skills  - List loaded skills");
+    println!("  .skills show <name>     - Show a skill");
+    println!("  .skills enable <name>   - Enable a skill for future prompts");
+    println!("  .skills disable <name>  - Disable an enabled skill");
     println!("  .clear   - Clear conversation history");
     println!("  .exit    - Exit the agent");
     println!("\n🛠️  Available Tools:");
@@ -133,4 +158,71 @@ fn print_skills(skills: &SkillRegistry) {
             skill.frontmatter.name, skill.frontmatter.description
         );
     }
+}
+
+fn show_skill(skills: &SkillRegistry, name: &str) {
+    let Some(skill) = skills.get(name) else {
+        println!("Unknown skill: {name}");
+        return;
+    };
+
+    println!("Skill: {}", skill.frontmatter.name);
+    println!("Description: {}", skill.frontmatter.description);
+    if let Some(compatibility) = &skill.frontmatter.compatibility {
+        println!("Compatibility: {compatibility}");
+    }
+    let allowed_tools = skill.allowed_tools();
+    if !allowed_tools.is_empty() {
+        println!("Allowed tools: {}", allowed_tools.join(", "));
+    }
+    println!();
+    println!("{}", skill.instructions);
+}
+
+fn enable_skill(skills: &SkillRegistry, enabled_skills: &mut BTreeSet<String>, name: &str) {
+    if skills.get(name).is_none() {
+        println!("Unknown skill: {name}");
+        return;
+    }
+
+    enabled_skills.insert(name.to_string());
+    println!("Enabled skill: {name}");
+}
+
+fn disable_skill(enabled_skills: &mut BTreeSet<String>, name: &str) {
+    if enabled_skills.remove(name) {
+        println!("Disabled skill: {name}");
+    } else {
+        println!("Skill was not enabled: {name}");
+    }
+}
+
+fn inject_enabled_skills(
+    prompt: &str,
+    skills: &SkillRegistry,
+    enabled_skills: &BTreeSet<String>,
+) -> String {
+    if enabled_skills.is_empty() {
+        return prompt.to_string();
+    }
+
+    let mut sections = Vec::new();
+    for name in enabled_skills {
+        if let Some(skill) = skills.get(name) {
+            sections.push(format!(
+                "<enabled-skill name=\"{}\">\n{}\n</enabled-skill>",
+                skill.frontmatter.name, skill.instructions
+            ));
+        }
+    }
+
+    if sections.is_empty() {
+        return prompt.to_string();
+    }
+
+    format!(
+        "Enabled skill instructions:\n{}\n\nUser request:\n{}",
+        sections.join("\n\n"),
+        prompt
+    )
 }
