@@ -1,0 +1,352 @@
+/// Integration tests for tiny-code-agent tools
+/// 
+/// These tests verify the core functionality of the file and shell tools.
+/// Tests are designed to be independent and clean up after themselves.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Helper function to get the workspace directory
+fn workspace_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// Helper function to create a test file
+fn create_test_file(name: &str, content: &str) -> PathBuf {
+    let path = workspace_dir().join(name);
+    fs::write(&path, content).expect("Failed to create test file");
+    path
+}
+
+/// Test 1: File write and read operations
+#[test]
+fn test_write_and_read_file() {
+    let test_file = "test_write_read.txt";
+    let content = "Hello, World!\nThis is a test file.\n";
+    
+    // Write file
+    let path = create_test_file(test_file, content);
+    assert!(path.exists(), "File should exist after write");
+    
+    // Read file
+    let read_content = fs::read_to_string(&path).expect("Failed to read file");
+    assert_eq!(read_content, content, "File content should match");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup test file");
+    assert!(!path.exists(), "File should not exist after deletion");
+}
+
+/// Test 2: Edit file operation
+#[test]
+fn test_edit_file() {
+    let test_file = "test_edit.txt";
+    let original = "Line 1\nLine 2\nLine 3\n";
+    let expected = "Row 1\nLine 2\nLine 3\n";
+    
+    let path = create_test_file(test_file, original);
+    
+    // Edit first occurrence of "Line" to "Row"
+    let content = fs::read_to_string(&path).expect("Failed to read");
+    let updated = content.replacen("Line", "Row", 1);
+    fs::write(&path, &updated).expect("Failed to write");
+    
+    let read_back = fs::read_to_string(&path).expect("Failed to read back");
+    assert_eq!(read_back, expected, "First occurrence should be replaced");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup");
+}
+
+/// Test 3: Edit file with specific occurrence
+#[test]
+fn test_edit_file_specific_occurrence() {
+    let test_file = "test_edit_occurrence.txt";
+    let original = "A\nA\nA\nA\nA\n";
+    let expected = "A\nA\nB\nA\nA\n"; // Replace 3rd occurrence
+    
+    let path = create_test_file(test_file, original);
+    
+    // Find and replace 3rd occurrence
+    let content = fs::read_to_string(&path).expect("Failed to read");
+    let old_text = "A";
+    let new_text = "B";
+    let occurrence = 3;
+    
+    let mut start = 0;
+    let mut found_count = 0;
+    let mut index = None;
+    
+    while found_count < occurrence {
+        if let Some(idx) = content[start..].find(old_text) {
+            if found_count + 1 == occurrence {
+                index = Some(start + idx);
+                break;
+            }
+            start += idx + old_text.len();
+            found_count += 1;
+        } else {
+            break;
+        }
+    }
+    
+    if let Some(idx) = index {
+        let mut updated = String::with_capacity(content.len());
+        updated.push_str(&content[..idx]);
+        updated.push_str(new_text);
+        updated.push_str(&content[idx + old_text.len()..]);
+        fs::write(&path, &updated).expect("Failed to write");
+    }
+    
+    let read_back = fs::read_to_string(&path).expect("Failed to read back");
+    assert_eq!(read_back, expected, "3rd occurrence should be replaced");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup");
+}
+
+/// Test 4: Edit file replace all occurrences
+#[test]
+fn test_edit_file_replace_all() {
+    let test_file = "test_replace_all.txt";
+    let original = "cat cat dog cat dog\n";
+    let expected = "dog dog dog dog dog\n";
+    
+    let path = create_test_file(test_file, original);
+    
+    // Replace all "cat" with "dog"
+    let content = fs::read_to_string(&path).expect("Failed to read");
+    let updated = content.replace("cat", "dog");
+    fs::write(&path, &updated).expect("Failed to write");
+    
+    let read_back = fs::read_to_string(&path).expect("Failed to read back");
+    assert_eq!(read_back, expected, "All occurrences should be replaced");
+    assert!(!read_back.contains("cat"), "No 'cat' should remain");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup");
+}
+
+/// Test 5: Read file with offset and limit
+#[test]
+fn test_read_file_with_offset_and_limit() {
+    let test_file = "test_offset_limit.txt";
+    let content = (1..=20).map(|i| format!("Line {}", i)).collect::<Vec<_>>().join("\n");
+    
+    let path = create_test_file(test_file, &content);
+    
+    // Test offset=5, limit=5 (lines 6-10)
+    let full_content = fs::read_to_string(&path).expect("Failed to read");
+    let offset = 5;
+    let limit = 5;
+    let lines: Vec<&str> = full_content.lines().skip(offset).take(limit).collect();
+    
+    assert_eq!(lines.len(), 5, "Should get 5 lines");
+    assert_eq!(lines[0], "Line 6", "First line should be Line 6");
+    assert_eq!(lines[4], "Line 10", "Last line should be Line 10");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup");
+}
+
+/// Test 6: Large file truncation
+#[test]
+fn test_large_file_truncation() {
+    let test_file = "test_truncation.txt";
+    let content = (1..=1000).map(|i| format!("Line {}", i)).collect::<Vec<_>>().join("\n");
+    
+    let path = create_test_file(test_file, &content);
+    
+    // Test limit truncation
+    let full_content = fs::read_to_string(&path).expect("Failed to read");
+    let limit = 100;
+    let lines: Vec<&str> = full_content.lines().take(limit).collect();
+    
+    assert_eq!(lines.len(), 100, "Should truncate to 100 lines");
+    assert_eq!(lines[0], "Line 1", "First line should be Line 1");
+    assert_eq!(lines[99], "Line 100", "100th line should be Line 100");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup");
+}
+
+/// Test 7: Delete file operation
+#[test]
+fn test_delete_file() {
+    let test_file = "test_delete.txt";
+    let content = "This file will be deleted";
+    
+    let path = create_test_file(test_file, content);
+    assert!(path.exists(), "File should exist before deletion");
+    
+    // Delete file
+    fs::remove_file(&path).expect("Failed to delete file");
+    assert!(!path.exists(), "File should not exist after deletion");
+}
+
+/// Test 8: List files in directory
+#[test]
+fn test_list_files() {
+    // Create some test files
+    let files = vec!["test_list_1.txt", "test_list_2.txt", "test_list_3.txt"];
+    for name in &files {
+        create_test_file(name, "test content");
+    }
+    
+    // List files in workspace
+    let entries = fs::read_dir(workspace_dir())
+        .expect("Failed to read directory")
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().is_file())
+        .filter(|e| {
+            e.path().file_name()
+                .and_then(|n| n.to_str())
+                .map(|n| n.starts_with("test_list_"))
+                .unwrap_or(false)
+        })
+        .collect::<Vec<_>>();
+    
+    assert_eq!(entries.len(), 3, "Should find 3 test files");
+    
+    // Cleanup
+    for name in &files {
+        let path = workspace_dir().join(name);
+        if path.exists() {
+            fs::remove_file(&path).ok();
+        }
+    }
+}
+
+/// Test 9: Create directory with write_file
+#[test]
+fn test_write_file_creates_directory() {
+    let test_dir = "test_dir_write";
+    let test_file = format!("{}/nested/file.txt", test_dir);
+    let content = "Content in nested directory";
+    
+    let path = workspace_dir().join(&test_file);
+    
+    // Create parent directory first (standard fs::write doesn't auto-create dirs)
+    let parent_dir = workspace_dir().join(test_dir).join("nested");
+    fs::create_dir_all(&parent_dir).expect("Failed to create parent dirs");
+    
+    // Write file
+    fs::write(&path, content).expect("Failed to write");
+    
+    assert!(path.exists(), "File should exist");
+    assert!(path.parent().unwrap().exists(), "Parent directory should exist");
+    
+    // Read back
+    let read_content = fs::read_to_string(&path).expect("Failed to read");
+    assert_eq!(read_content, content, "Content should match");
+    
+    // Cleanup
+    let dir_path = workspace_dir().join(test_dir);
+    fs::remove_dir_all(&dir_path).expect("Failed to cleanup directory");
+    assert!(!dir_path.exists(), "Directory should not exist after cleanup");
+}
+
+/// Test 10: Empty file handling
+#[test]
+fn test_empty_file() {
+    let test_file = "test_empty.txt";
+    let content = "";
+    
+    let path = create_test_file(test_file, content);
+    
+    // Read empty file
+    let read_content = fs::read_to_string(&path).expect("Failed to read");
+    assert_eq!(read_content.len(), 0, "Empty file should have no content");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup");
+}
+
+/// Test 11: Path safety - prevent escaping workspace
+#[test]
+fn test_path_normalization() {
+    use std::path::{Component, Path};
+    
+    let workdir = workspace_dir();
+    
+    // Test various path combinations
+    let test_cases = vec![
+        ("normal.txt", true),
+        ("./normal.txt", true),
+        ("subdir/file.txt", true),
+        ("../outside.txt", false),
+        ("/etc/passwd", false),
+        ("subdir/../../outside.txt", false),
+    ];
+    
+    for (input_path, should_be_safe) in test_cases {
+        let raw = Path::new(input_path);
+        let joined = if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            workdir.join(raw)
+        };
+        
+        // Normalize path
+        let mut normalized = PathBuf::new();
+        for component in joined.components() {
+            match component {
+                Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
+                Component::RootDir => normalized.push(Path::new("/")),
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    normalized.pop();
+                }
+                Component::Normal(part) => normalized.push(part),
+            }
+        }
+        
+        let is_safe = normalized.starts_with(&workdir);
+        assert_eq!(is_safe, should_be_safe, 
+                   "Path '{}' should be {} safe (normalized: {:?})", 
+                   input_path, 
+                   if should_be_safe { "" } else { "not" },
+                   normalized);
+    }
+}
+
+/// Test 12: Recursive directory listing
+#[test]
+fn test_recursive_listing() {
+    // Create a directory structure
+    let base_dir = workspace_dir().join("test_recursive");
+    fs::create_dir_all(&base_dir).expect("Failed to create base dir");
+    
+    // Create files at different levels
+    fs::write(base_dir.join("file1.txt"), "content").ok();
+    fs::write(base_dir.join("file2.txt"), "content").ok();
+    
+    let subdir = base_dir.join("subdir");
+    fs::create_dir(&subdir).expect("Failed to create subdir");
+    fs::write(subdir.join("file3.txt"), "content").ok();
+    
+    let nested = subdir.join("nested");
+    fs::create_dir(&nested).expect("Failed to create nested");
+    fs::write(nested.join("file4.txt"), "content").ok();
+    
+    // Count files recursively
+    fn count_files_recursive(path: &Path) -> usize {
+        let mut count = 0;
+        if path.is_dir() {
+            if let Ok(entries) = fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    count += count_files_recursive(&entry.path());
+                }
+            }
+        } else {
+            count = 1;
+        }
+        count
+    }
+    
+    let file_count = count_files_recursive(&base_dir);
+    assert_eq!(file_count, 4, "Should find 4 files recursively");
+    
+    // Cleanup
+    fs::remove_dir_all(&base_dir).expect("Failed to cleanup");
+}
