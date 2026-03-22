@@ -20,12 +20,15 @@ use serde_json::json;
 use thiserror::Error;
 use tokio::process::Command;
 
-const DEFAULT_MAX_TURNS: usize = 1000;
-const DEFAULT_OUTPUT_LIMIT: usize = 16_000;
-const DEFAULT_READ_LIMIT: usize = 400;
+// Tools module
+pub mod tools;
+
+pub const DEFAULT_MAX_TURNS: usize = 1000;
+pub const DEFAULT_OUTPUT_LIMIT: usize = 16_000;
+pub const DEFAULT_READ_LIMIT: usize = 400;
 
 #[derive(Clone)]
-struct AgentState {
+pub struct AgentState {
     workdir: PathBuf,
     shell_path: String,
     shell_name: String,
@@ -65,7 +68,7 @@ where
 }
 
 #[derive(Debug, Error)]
-enum AgentError {
+pub enum AgentError {
     #[error("{0}")]
     Message(String),
 }
@@ -1042,7 +1045,7 @@ fn reject_dangerous_command(command: &str) -> Result<(), AgentError> {
     Ok(())
 }
 
-fn safe_path(workdir: &Path, input: &str) -> Result<PathBuf, AgentError> {
+pub fn safe_path(workdir: &Path, input: &str) -> Result<PathBuf, AgentError> {
     let raw = Path::new(input);
     let joined = if raw.is_absolute() {
         raw.to_path_buf()
@@ -1078,7 +1081,7 @@ fn normalize_path(path: &Path) -> PathBuf {
     normalized
 }
 
-fn truncate_lines(text: &str, max_lines: usize, max_bytes: usize) -> String {
+pub fn truncate_lines(text: &str, max_lines: usize, max_bytes: usize) -> String {
     let mut lines: Vec<&str> = text.lines().take(max_lines).collect();
     if text.lines().count() > max_lines {
         lines.push("... (truncated)");
@@ -1098,7 +1101,7 @@ fn truncate_bytes(text: &str, max_bytes: usize) -> String {
     format!("{}...(truncated)", &text[..end])
 }
 
-fn truncate_chars(text: &str, max_chars: usize) -> String {
+pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     if text.chars().count() <= max_chars {
         return text.replace('\n', "\\n");
     }
