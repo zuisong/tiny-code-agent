@@ -1,0 +1,7 @@
+/target
+.env
+/.idea/.gitignore
+/.idea/misc.xml
+/.idea/modules.xml
+/.idea/tiny-code-agent.iml
+/.idea/vcs.xml
