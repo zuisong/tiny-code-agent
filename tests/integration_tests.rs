@@ -525,3 +525,161 @@ fn test_create_directory_exists() {
     // Cleanup
     fs::remove_dir(&path).expect("Failed to cleanup directory");
 }
+/// Test 19: Move file within workspace
+#[test]
+fn test_move_file() {
+    let test_file = "test_move_original.txt";
+    let test_moved = "test_moved.txt";
+    let content = "This file will be moved";
+    
+    // Create original file
+    let original_path = create_test_file(test_file, content);
+    assert!(original_path.exists(), "Original file should exist");
+    
+    // Move file
+    let moved_path = workspace_dir().join(test_moved);
+    fs::rename(&original_path, &moved_path).expect("Failed to move file");
+    
+    assert!(!original_path.exists(), "Original file should not exist after move");
+    assert!(moved_path.exists(), "Moved file should exist");
+    
+    // Verify content is preserved
+    let moved_content = fs::read_to_string(&moved_path).expect("Failed to read moved file");
+    assert_eq!(moved_content, content, "Content should be preserved after move");
+    
+    // Cleanup
+    fs::remove_file(&moved_path).expect("Failed to cleanup moved file");
+}
+
+/// Test 20: Move file to subdirectory
+#[test]
+fn test_move_file_to_subdirectory() {
+    let test_dir = "test_move_subdir";
+    let test_file = "test_move.txt";
+    let test_moved = format!("{}/moved.txt", test_dir);
+    let content = "File to be moved to subdirectory";
+    
+    // Create subdirectory
+    let dir_path = workspace_dir().join(test_dir);
+    fs::create_dir(&dir_path).expect("Failed to create subdirectory");
+    
+    // Create file in workspace root
+    let original_path = create_test_file(test_file, content);
+    assert!(original_path.exists(), "Original file should exist");
+    
+    // Move file to subdirectory
+    let moved_path = workspace_dir().join(&test_moved);
+    fs::rename(&original_path, &moved_path).expect("Failed to move file to subdirectory");
+    
+    assert!(!original_path.exists(), "Original file should not exist after move");
+    assert!(moved_path.exists(), "Moved file should exist in subdirectory");
+    
+    // Verify content is preserved
+    let moved_content = fs::read_to_string(&moved_path).expect("Failed to read moved file");
+    assert_eq!(moved_content, content, "Content should be preserved after move");
+    
+    // Cleanup
+    fs::remove_dir_all(&dir_path).expect("Failed to cleanup directory");
+}
+
+/// Test 21: Rename file (move to same directory with different name)
+#[test]
+fn test_rename_file() {
+    let test_original = "test_rename_original.txt";
+    let test_renamed = "test_renamed.txt";
+    let content = "This file will be renamed";
+    
+    // Create original file
+    let original_path = create_test_file(test_original, content);
+    assert!(original_path.exists(), "Original file should exist");
+    
+    // Rename file (move in same directory)
+    let renamed_path = workspace_dir().join(test_renamed);
+    fs::rename(&original_path, &renamed_path).expect("Failed to rename file");
+    
+    assert!(!original_path.exists(), "Original filename should not exist after rename");
+    assert!(renamed_path.exists(), "Renamed file should exist");
+    
+    // Verify content is preserved
+    let renamed_content = fs::read_to_string(&renamed_path).expect("Failed to read renamed file");
+    assert_eq!(renamed_content, content, "Content should be preserved after rename");
+    
+    // Cleanup
+    fs::remove_file(&renamed_path).expect("Failed to cleanup renamed file");
+}
+
+/// Test 22: Move directory
+#[test]
+fn test_move_directory() {
+    let test_original = "test_move_dir_original";
+    let test_moved = "test_move_dir_moved";
+    
+    // Create directory with content
+    let original_dir = workspace_dir().join(test_original);
+    fs::create_dir(&original_dir).expect("Failed to create original directory");
+    fs::write(original_dir.join("file.txt"), "content in directory").expect("Failed to create file in directory");
+    
+    assert!(original_dir.exists(), "Original directory should exist");
+    
+    // Move directory
+    let moved_dir = workspace_dir().join(test_moved);
+    fs::rename(&original_dir, &moved_dir).expect("Failed to move directory");
+    
+    assert!(!original_dir.exists(), "Original directory should not exist after move");
+    assert!(moved_dir.exists(), "Moved directory should exist");
+    assert!(moved_dir.join("file.txt").exists(), "File in directory should still exist");
+    
+    // Verify content is preserved
+    let moved_content = fs::read_to_string(moved_dir.join("file.txt")).expect("Failed to read file in moved directory");
+    assert_eq!(moved_content, "content in directory", "Content should be preserved after move");
+    
+    // Cleanup
+    fs::remove_dir_all(&moved_dir).expect("Failed to cleanup moved directory");
+}
+
+/// Test 23: Move file to non-existent destination (should fail)
+#[test]
+fn test_move_file_nonexistent_source() {
+    let test_file = "test_nonexistent_source.txt";
+    let test_moved = "test_moved.txt";
+    
+    // Try to move non-existent file
+    let source = workspace_dir().join(test_file);
+    let dest = workspace_dir().join(test_moved);
+    
+    assert!(!source.exists(), "Source should not exist");
+    
+    let result = fs::rename(&source, &dest);
+    assert!(result.is_err(), "Should fail to move non-existent file");
+}
+
+/// Test 24: Move file to existing destination (overwrites on Unix)
+#[test]
+fn test_move_file_existing_destination() {
+    let test_original = "test_original.txt";
+    let test_existing = "test_existing.txt";
+    let content1 = "Original content";
+    let content2 = "Existing file content";
+    
+    // Create both files
+    let original_path = create_test_file(test_original, content1);
+    let existing_path = create_test_file(test_existing, content2);
+    
+    assert!(original_path.exists(), "Original file should exist");
+    assert!(existing_path.exists(), "Existing destination file should exist");
+    
+    // Move file to existing destination (overwrites on Unix)
+    let result = fs::rename(&original_path, &existing_path);
+    assert!(result.is_ok(), "Should succeed to move (overwrites on Unix)");
+    
+    // Original file should not exist, destination should have original's content
+    assert!(!original_path.exists(), "Original file should not exist after move");
+    assert!(existing_path.exists(), "Destination file should still exist");
+    
+    // Verify destination has original's content
+    let dest_content = fs::read_to_string(&existing_path).expect("Failed to read destination");
+    assert_eq!(dest_content, content1, "Destination should have original's content");
+    
+    // Cleanup
+    fs::remove_file(&existing_path).expect("Failed to cleanup destination file");
+}

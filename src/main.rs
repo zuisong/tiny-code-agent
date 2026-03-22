@@ -119,6 +119,12 @@ struct CreateDirectoryArgs {
     recursive: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+struct MoveFileArgs {
+    source: String,
+    destination: String,
+}
+
 #[derive(Clone)]
 struct BashTool {
     state: Arc<AgentState>,
@@ -156,6 +162,11 @@ struct SearchFilesTool {
 
 #[derive(Clone)]
 struct CreateDirectoryTool {
+    state: Arc<AgentState>,
+}
+
+#[derive(Clone)]
+struct MoveFileTool {
     state: Arc<AgentState>,
 }
 
@@ -708,6 +719,69 @@ impl Tool for CreateDirectoryTool {
     }
 }
 
+impl Tool for MoveFileTool {
+    const NAME: &'static str = "move_file";
+    type Error = AgentError;
+    type Args = MoveFileArgs;
+    type Output = String;
+
+    async fn definition(&self, _prompt: String) -> ToolDefinition {
+        serde_json::from_value(json!({
+            "name": Self::NAME,
+            "description": "Move or rename a file/directory within the workspace. Can move files to different directories or rename them in place. Will not overwrite existing destination files.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source": {
+                        "type": "string",
+                        "description": "Source path (relative to workspace) of the file/directory to move."
+                    },
+                    "destination": {
+                        "type": "string",
+                        "description": "Destination path (relative to workspace) where the file/directory should be moved."
+                    }
+                },
+                "required": ["source", "destination"]
+            }
+        }))
+        .expect("valid tool definition")
+    }
+
+    async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
+        let source = safe_path(&self.state.workdir, &args.source)?;
+        let destination = safe_path(&self.state.workdir, &args.destination)?;
+
+        // Check if source exists
+        if !source.exists() {
+            return Err(AgentError::Message(format!(
+                "move_file failed: source {} does not exist",
+                args.source
+            )));
+        }
+
+        // Check if destination already exists
+        if destination.exists() {
+            return Err(AgentError::Message(format!(
+                "move_file failed: destination {} already exists",
+                args.destination
+            )));
+        }
+
+        // Move the file/directory
+        fs::rename(&source, &destination).map_err(|err| {
+            AgentError::Message(format!(
+                "move_file failed to move {} to {}: {err}",
+                args.source, args.destination
+            ))
+        })?;
+
+        Ok(format!(
+            "Moved {} to {}",
+            args.source, args.destination
+        ))
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     dotenv().ok();
@@ -751,6 +825,9 @@ async fn main() -> Result<()> {
             state: Arc::clone(&state),
         })
         .tool(CreateDirectoryTool {
+            state: Arc::clone(&state),
+        })
+        .tool(MoveFileTool {
             state: Arc::clone(&state),
         })
         .build();
@@ -835,6 +912,7 @@ where
             println!("  list_files       - List directory contents");
             println!("  search_files     - Search for patterns in files");
             println!("  create_directory - Create directories");
+            println!("  move_file        - Move or rename files and directories");
             println!("\n💡 Tips:");
             println!("  - Use read_file with 'limit' for large files");
             println!("  - Use list_files with 'recursive: true' for deep structures");

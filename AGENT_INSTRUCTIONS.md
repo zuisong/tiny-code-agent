@@ -2,6 +2,8 @@
 
 我已经为 tiny-code-agent 项目添加了 `create_directory` 工具，现在交给你继续演化这个项目。
 
+[ROADMAP.md](./ROADMAP.md)
+
 ## 已完成的工作
 
 ### 核心功能 ✅
