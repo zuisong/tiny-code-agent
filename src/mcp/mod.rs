@@ -1,5 +1,11 @@
 use std::{collections::BTreeMap, fs, path::Path};
 
+use anyhow::{Context, Result};
+use rmcp::{
+    ServiceExt,
+    service::RunningService,
+    transport::{ConfigureCommandExt, StreamableHttpClientTransport, TokioChildProcess},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +63,13 @@ impl McpConfig {
             .map(|(name, config)| (name.as_str(), config))
             .collect()
     }
+
+    pub fn enabled_servers(&self) -> Vec<(&str, &McpServerConfig)> {
+        self.list_servers()
+            .into_iter()
+            .filter(|(_, config)| config.enabled)
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -84,6 +97,91 @@ pub enum McpTransport {
     Stdio,
     #[serde(rename = "streamable_http", alias = "http")]
     StreamableHttp,
+}
+
+pub type McpClient = RunningService<rmcp::RoleClient, ()>;
+
+#[derive(Debug)]
+pub struct LoadedMcpServer {
+    pub name: String,
+    pub tool_count: usize,
+    pub client: McpClient,
+}
+
+impl McpServerConfig {
+    pub async fn connect(&self, name: &str, workdir: &Path) -> Result<LoadedMcpServer> {
+        match self.transport {
+            McpTransport::Stdio => self.connect_stdio(name, workdir).await,
+            McpTransport::StreamableHttp => self.connect_streamable_http(name).await,
+        }
+    }
+
+    async fn connect_stdio(&self, name: &str, workdir: &Path) -> Result<LoadedMcpServer> {
+        let command = self
+            .command
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .with_context(|| format!("MCP server `{name}` is missing `command`"))?;
+
+        let transport = TokioChildProcess::new(
+            tokio::process::Command::new(command).configure(|cmd| {
+                cmd.current_dir(workdir);
+                cmd.args(&self.args);
+                cmd.envs(&self.env);
+            }),
+        )
+        .with_context(|| format!("failed to spawn MCP server `{name}`"))?;
+
+        let client = ().serve(transport).await.with_context(|| {
+            format!("failed to initialize stdio MCP server `{name}`")
+        })?;
+        let tool_count = client
+            .list_all_tools()
+            .await
+            .with_context(|| format!("failed to list tools from MCP server `{name}`"))?
+            .len();
+
+        Ok(LoadedMcpServer {
+            name: name.to_string(),
+            tool_count,
+            client,
+        })
+    }
+
+    async fn connect_streamable_http(&self, name: &str) -> Result<LoadedMcpServer> {
+        let url = self
+            .url
+            .as_deref()
+            .filter(|value| !value.trim().is_empty())
+            .with_context(|| format!("MCP server `{name}` is missing `url`"))?;
+
+        let transport = StreamableHttpClientTransport::from_uri(url.to_string());
+        let client = ().serve(transport).await.with_context(|| {
+            format!("failed to initialize streamable HTTP MCP server `{name}`")
+        })?;
+        let tool_count = client
+            .list_all_tools()
+            .await
+            .with_context(|| format!("failed to list tools from MCP server `{name}`"))?
+            .len();
+
+        Ok(LoadedMcpServer {
+            name: name.to_string(),
+            tool_count,
+            client,
+        })
+    }
+}
+
+pub async fn load_enabled_servers(
+    config: &McpConfig,
+    workdir: &Path,
+) -> Result<Vec<LoadedMcpServer>> {
+    let mut loaded = Vec::new();
+    for (name, server) in config.enabled_servers() {
+        loaded.push(server.connect(name, workdir).await?);
+    }
+    Ok(loaded)
 }
 
 #[cfg(test)]
@@ -119,5 +217,13 @@ enabled = false
         let remote = config.servers.get("remote").expect("remote server");
         assert_eq!(remote.transport, McpTransport::StreamableHttp);
         assert_eq!(remote.url.as_deref(), Some("http://localhost:8080/mcp"));
+    }
+
+    #[test]
+    fn list_only_enabled_servers() {
+        let config = McpConfig::from_toml_str(SAMPLE_CONFIG).expect("config should parse");
+        let enabled = config.enabled_servers();
+        assert_eq!(enabled.len(), 1);
+        assert_eq!(enabled[0].0, "filesystem");
     }
 }

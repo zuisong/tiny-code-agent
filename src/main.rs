@@ -29,7 +29,11 @@ async fn main() -> Result<()> {
     let model = env::var("MODEL_NAME").unwrap_or_else(|_| openai::GPT_4O_MINI.to_string());
     let skills = Arc::new(SkillRegistry::load_dir("skills").context("failed to load skills")?);
     let mcp = McpConfig::load_optional("mcp.toml").context("failed to load MCP config")?;
-    let agent = build_agent(client, model, state, Arc::clone(&skills));
+    let built = build_agent(client, model, state, Arc::clone(&skills), mcp.clone())
+        .await
+        .context("failed to build agent")?;
+    let agent = built.agent;
+    let _mcp_servers = built.mcp_servers;
 
     let cli_args: Vec<String> = env::args().skip(1).collect();
     if !cli_args.is_empty() {

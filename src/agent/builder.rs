@@ -1,15 +1,25 @@
 use std::{env, path::Path, path::PathBuf, sync::Arc};
 
+use anyhow::{Context, Result};
 use rig::{prelude::*, providers::openai};
 
 use crate::{
     AgentState, DEFAULT_OUTPUT_LIMIT,
+    mcp::{LoadedMcpServer, McpConfig, load_enabled_servers},
     skills::SkillRegistry,
     tools::{
         BashTool, CreateDirectoryTool, DeleteFileTool, EditFileTool, ListFilesTool, LoadSkillTool,
         MoveFileTool, ReadFileTool, SearchFilesTool, WriteFileTool,
     },
 };
+
+pub struct BuiltAgent<M>
+where
+    M: rig::completion::CompletionModel,
+{
+    pub agent: rig::agent::Agent<M>,
+    pub mcp_servers: Vec<LoadedMcpServer>,
+}
 
 pub fn build_state(workdir: PathBuf) -> Arc<AgentState> {
     let (shell_path, shell_name) = resolve_shell();
@@ -22,15 +32,19 @@ pub fn build_state(workdir: PathBuf) -> Arc<AgentState> {
     })
 }
 
-pub fn build_agent(
+pub async fn build_agent(
     client: openai::CompletionsClient,
     model: String,
     state: Arc<AgentState>,
     skills: Arc<SkillRegistry>,
-) -> rig::agent::Agent<impl rig::completion::CompletionModel> {
+    mcp: McpConfig,
+) -> Result<BuiltAgent<impl rig::completion::CompletionModel>> {
     let preamble = system_prompt(&state.workdir, &state.shell_name, &skills);
+    let loaded_mcp_servers = load_enabled_servers(&mcp, &state.workdir)
+        .await
+        .context("failed to connect configured MCP servers")?;
 
-    client
+    let mut builder = client
         .agent(&model)
         .preamble(&preamble)
         .max_tokens(2048)
@@ -43,8 +57,21 @@ pub fn build_agent(
         .tool(SearchFilesTool::new(Arc::clone(&state)))
         .tool(CreateDirectoryTool::new(Arc::clone(&state)))
         .tool(LoadSkillTool::new(skills))
-        .tool(MoveFileTool::new(state))
-        .build()
+        .tool(MoveFileTool::new(state));
+
+    for server in &loaded_mcp_servers {
+        let tools = server
+            .client
+            .list_all_tools()
+            .await
+            .with_context(|| format!("failed to refresh tools from MCP server `{}`", server.name))?;
+        builder = builder.rmcp_tools(tools, server.client.peer().to_owned());
+    }
+
+    Ok(BuiltAgent {
+        agent: builder.build(),
+        mcp_servers: loaded_mcp_servers,
+    })
 }
 
 fn system_prompt(workdir: &Path, shell_name: &str, skills: &SkillRegistry) -> String {
