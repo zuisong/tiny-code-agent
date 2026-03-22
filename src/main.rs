@@ -4,47 +4,17 @@ use anyhow::{Context, Result};
 use dotenvy::dotenv;
 mod cli;
 use rig::{
-    agent::{HookAction, PromptHook, ToolCallHookAction},
     completion::{Message, Prompt},
     prelude::*,
     providers::openai,
 };
 use tiny_code_agent::{
     DEFAULT_MAX_TURNS,
-    agent::builder::{build_agent, build_state},
-    truncate_chars,
+    agent::{
+        builder::{build_agent, build_state},
+        hooks::LoggingHook,
+    },
 };
-
-#[derive(Clone)]
-struct LoggingHook;
-
-impl<M> PromptHook<M> for LoggingHook
-where
-    M: rig::completion::CompletionModel,
-{
-    async fn on_tool_call(
-        &self,
-        tool_name: &str,
-        _tool_call_id: Option<String>,
-        _internal_call_id: &str,
-        args: &str,
-    ) -> ToolCallHookAction {
-        eprintln!("tool> {tool_name} {args}");
-        ToolCallHookAction::cont()
-    }
-
-    async fn on_tool_result(
-        &self,
-        tool_name: &str,
-        _tool_call_id: Option<String>,
-        _internal_call_id: &str,
-        _args: &str,
-        result: &str,
-    ) -> HookAction {
-        eprintln!("tool< {tool_name} {}", truncate_chars(result, 240));
-        HookAction::cont()
-    }
-}
 
 #[tokio::main]
 async fn main() -> Result<()> {
