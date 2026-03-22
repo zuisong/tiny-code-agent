@@ -29,6 +29,15 @@ impl McpConfig {
         toml::from_str(input)
     }
 
+    pub fn load_optional(path: impl AsRef<Path>) -> Result<Self, McpConfigError> {
+        let path = path.as_ref();
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+
+        Self::from_path(path)
+    }
+
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self, McpConfigError> {
         let path = path.as_ref();
         let text = fs::read_to_string(path).map_err(|source| McpConfigError::Read {
@@ -40,6 +49,13 @@ impl McpConfig {
             path: path.display().to_string(),
             source,
         })
+    }
+
+    pub fn list_servers(&self) -> Vec<(&str, &McpServerConfig)> {
+        self.servers
+            .iter()
+            .map(|(name, config)| (name.as_str(), config))
+            .collect()
     }
 }
 
@@ -66,7 +82,7 @@ pub struct McpServerConfig {
 #[serde(rename_all = "lowercase")]
 pub enum McpTransport {
     Stdio,
-    #[serde(rename = "streamable_http", alias = "http", alias = "sse")]
+    #[serde(rename = "streamable_http", alias = "http")]
     StreamableHttp,
 }
 

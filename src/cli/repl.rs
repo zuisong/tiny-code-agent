@@ -7,12 +7,13 @@ use rig::{
     completion::{Message, Prompt},
 };
 use rustyline::{DefaultEditor, error::ReadlineError};
-use tiny_code_agent::{DEFAULT_MAX_TURNS, skills::SkillRegistry};
+use tiny_code_agent::{DEFAULT_MAX_TURNS, mcp::McpConfig, skills::SkillRegistry};
 
 pub async fn run_repl<M, H>(
     agent: rig::agent::Agent<M>,
     hook: H,
     skills: SkillRegistry,
+    mcp: McpConfig,
 ) -> Result<()>
 where
     M: rig::completion::CompletionModel + rig::wasm_compat::WasmCompatSend + 'static,
@@ -62,6 +63,11 @@ where
 
         if matches!(prompt, ".skills list" | ".skills") {
             print_skills(&skills);
+            continue;
+        }
+
+        if matches!(prompt, ".mcp list" | ".mcp") {
+            print_mcp_servers(&mcp);
             continue;
         }
 
@@ -115,6 +121,7 @@ fn print_banner() {
     println!("Available commands:");
     println!("  .help    - Show this help message");
     println!("  .skills  - List loaded skills");
+    println!("  .mcp     - List configured MCP servers");
     println!("  .skills show <name>     - Show a skill");
     println!("  .skills enable <name>   - Enable a skill for future prompts");
     println!("  .skills disable <name>  - Disable an enabled skill");
@@ -127,6 +134,7 @@ fn print_help() {
     println!("📖 Available Commands:");
     println!("  .help    - Show this help message");
     println!("  .skills  - List loaded skills");
+    println!("  .mcp     - List configured MCP servers");
     println!("  .skills show <name>     - Show a skill");
     println!("  .skills enable <name>   - Enable a skill for future prompts");
     println!("  .skills disable <name>  - Disable an enabled skill");
@@ -157,6 +165,45 @@ fn print_skills(skills: &SkillRegistry) {
             "  {} - {}",
             skill.frontmatter.name, skill.frontmatter.description
         );
+    }
+}
+
+fn print_mcp_servers(mcp: &McpConfig) {
+    let servers = mcp.list_servers();
+    if servers.is_empty() {
+        println!("No MCP servers configured.");
+        return;
+    }
+
+    println!("Configured MCP servers:");
+    for (name, config) in servers {
+        let target = match config.transport {
+            tiny_code_agent::mcp::McpTransport::Stdio => {
+                config.command.as_deref().unwrap_or("(missing command)")
+            }
+            tiny_code_agent::mcp::McpTransport::StreamableHttp => {
+                config.url.as_deref().unwrap_or("(missing url)")
+            }
+        };
+        let status = if config.enabled {
+            "enabled"
+        } else {
+            "disabled"
+        };
+        println!(
+            "  {} [{}] {} {}",
+            name,
+            status,
+            format_transport(&config.transport),
+            target
+        );
+    }
+}
+
+fn format_transport(transport: &tiny_code_agent::mcp::McpTransport) -> &'static str {
+    match transport {
+        tiny_code_agent::mcp::McpTransport::Stdio => "stdio",
+        tiny_code_agent::mcp::McpTransport::StreamableHttp => "streamable_http",
     }
 }
 
