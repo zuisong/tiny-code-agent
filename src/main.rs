@@ -14,6 +14,7 @@ use tiny_code_agent::{
         builder::{build_agent, build_state},
         hooks::LoggingHook,
     },
+    skills::SkillRegistry,
 };
 
 #[tokio::main]
@@ -25,6 +26,7 @@ async fn main() -> Result<()> {
     let client = openai::CompletionsClient::from_env();
     let model = env::var("MODEL_NAME").unwrap_or_else(|_| openai::GPT_4O_MINI.to_string());
     let agent = build_agent(client, model, state);
+    let skills = SkillRegistry::load_dir("skills").context("failed to load skills")?;
 
     let cli_args: Vec<String> = env::args().skip(1).collect();
     if !cli_args.is_empty() {
@@ -40,5 +42,5 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    cli::repl::run_repl(agent, LoggingHook).await
+    cli::repl::run_repl(agent, LoggingHook, skills).await
 }

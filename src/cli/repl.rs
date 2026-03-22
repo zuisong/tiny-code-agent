@@ -6,9 +6,13 @@ use rig::{
     completion::{Message, Prompt},
 };
 use rustyline::{DefaultEditor, error::ReadlineError};
-use tiny_code_agent::DEFAULT_MAX_TURNS;
+use tiny_code_agent::{DEFAULT_MAX_TURNS, skills::SkillRegistry};
 
-pub async fn run_repl<M, H>(agent: rig::agent::Agent<M>, hook: H) -> Result<()>
+pub async fn run_repl<M, H>(
+    agent: rig::agent::Agent<M>,
+    hook: H,
+    skills: SkillRegistry,
+) -> Result<()>
 where
     M: rig::completion::CompletionModel + rig::wasm_compat::WasmCompatSend + 'static,
     H: PromptHook<M> + Clone + 'static,
@@ -54,6 +58,11 @@ where
             continue;
         }
 
+        if matches!(prompt, ".skills list" | ".skills") {
+            print_skills(&skills);
+            continue;
+        }
+
         if matches!(prompt, ".clear" | "clear") {
             history.clear();
             println!("✅ Conversation history cleared");
@@ -86,6 +95,7 @@ fn print_banner() {
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
     println!("Available commands:");
     println!("  .help    - Show this help message");
+    println!("  .skills  - List loaded skills");
     println!("  .clear   - Clear conversation history");
     println!("  .exit    - Exit the agent");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
@@ -94,6 +104,7 @@ fn print_banner() {
 fn print_help() {
     println!("📖 Available Commands:");
     println!("  .help    - Show this help message");
+    println!("  .skills  - List loaded skills");
     println!("  .clear   - Clear conversation history");
     println!("  .exit    - Exit the agent");
     println!("\n🛠️  Available Tools:");
@@ -106,4 +117,20 @@ fn print_help() {
     println!("  search_files     - Search for patterns in files");
     println!("  create_directory - Create directories");
     println!("  move_file        - Move or rename files and directories");
+}
+
+fn print_skills(skills: &SkillRegistry) {
+    let loaded = skills.all();
+    if loaded.is_empty() {
+        println!("No skills loaded.");
+        return;
+    }
+
+    println!("Loaded skills:");
+    for skill in loaded {
+        println!(
+            "  {} - {}",
+            skill.frontmatter.name, skill.frontmatter.description
+        );
+    }
 }
