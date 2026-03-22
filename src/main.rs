@@ -113,6 +113,12 @@ struct SearchFilesArgs {
     recursive: Option<bool>,
 }
 
+#[derive(Debug, Deserialize)]
+struct CreateDirectoryArgs {
+    path: String,
+    recursive: Option<bool>,
+}
+
 #[derive(Clone)]
 struct BashTool {
     state: Arc<AgentState>,
@@ -145,6 +151,11 @@ struct ListFilesTool {
 
 #[derive(Clone)]
 struct SearchFilesTool {
+    state: Arc<AgentState>,
+}
+
+#[derive(Clone)]
+struct CreateDirectoryTool {
     state: Arc<AgentState>,
 }
 
@@ -622,6 +633,81 @@ impl Tool for SearchFilesTool {
     }
 }
 
+impl Tool for CreateDirectoryTool {
+    const NAME: &'static str = "create_directory";
+    type Error = AgentError;
+    type Args = CreateDirectoryArgs;
+    type Output = String;
+
+    async fn definition(&self, _prompt: String) -> ToolDefinition {
+        serde_json::from_value(json!({
+            "name": Self::NAME,
+            "description": "Create a directory inside the workspace. Can create parent directories recursively.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path inside the workspace for the directory to create."
+                    },
+                    "recursive": {
+                        "type": "boolean",
+                        "description": "If true, create parent directories as needed. Defaults to true."
+                    }
+                },
+                "required": ["path"]
+            }
+        }))
+        .expect("valid tool definition")
+    }
+
+    async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
+        let path = safe_path(&self.state.workdir, &args.path)?;
+
+        if path.exists() {
+            return Err(AgentError::Message(format!(
+                "create_directory failed: {} already exists",
+                args.path
+            )));
+        }
+
+        let recursive = args.recursive.unwrap_or(true);
+
+        if recursive {
+            fs::create_dir_all(&path).map_err(|err| {
+                AgentError::Message(format!(
+                    "create_directory failed for {}: {err}",
+                    args.path
+                ))
+            })?;
+        } else {
+            // Create only the final directory, not parents
+            let parent = path.parent().ok_or_else(|| {
+                AgentError::Message(format!(
+                    "create_directory failed: invalid path {}",
+                    args.path
+                ))
+            })?;
+
+            if !parent.exists() {
+                return Err(AgentError::Message(format!(
+                    "create_directory failed: parent directory does not exist for {}. Use recursive=true to create parent directories.",
+                    args.path
+                )));
+            }
+
+            fs::create_dir(&path).map_err(|err| {
+                AgentError::Message(format!(
+                    "create_directory failed for {}: {err}",
+                    args.path
+                ))
+            })?;
+        }
+
+        Ok(format!("Created directory: {}", args.path))
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     dotenv().ok();
@@ -662,6 +748,9 @@ async fn main() -> Result<()> {
             state: Arc::clone(&state),
         })
         .tool(SearchFilesTool {
+            state: Arc::clone(&state),
+        })
+        .tool(CreateDirectoryTool {
             state: Arc::clone(&state),
         })
         .build();
@@ -742,9 +831,10 @@ where
             println!("  read_file    - Read file contents");
             println!("  write_file   - Write or overwrite files");
             println!("  edit_file    - Replace text in files");
-            println!("  delete_file  - Delete files");
-            println!("  list_files   - List directory contents");
-            println!("  search_files - Search for patterns in files");
+            println!("  delete_file      - Delete files");
+            println!("  list_files       - List directory contents");
+            println!("  search_files     - Search for patterns in files");
+            println!("  create_directory - Create directories");
             println!("\n💡 Tips:");
             println!("  - Use read_file with 'limit' for large files");
             println!("  - Use list_files with 'recursive: true' for deep structures");

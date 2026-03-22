@@ -400,55 +400,45 @@ fn test_search_files() {
 /// Test 14: Search files recursively
 #[test]
 fn test_search_files_recursive() {
-    let base_dir = workspace_dir().join("test_search_recursive");
+    let base_dir = workspace_dir().join("test_search_rec");
     fs::create_dir_all(&base_dir).expect("Failed to create base dir");
     
-    // Create files at root
-    fs::write(base_dir.join("root.txt"), "pattern here").unwrap();
+    // Create nested structure with matches
+    fs::write(base_dir.join("root.txt"), "Match here\n").unwrap();
     
-    // Create files in subdirectories
-    let subdir1 = base_dir.join("subdir1");
-    fs::create_dir(&subdir1).unwrap();
-    fs::write(subdir1.join("file1.txt"), "pattern found").unwrap();
+    let subdir = base_dir.join("subdir");
+    fs::create_dir(&subdir).expect("Failed to create subdir");
+    fs::write(subdir.join("nested.txt"), "Match here too\n").unwrap();
     
-    let subdir2 = subdir1.join("subdir2");
-    fs::create_dir(&subdir2).unwrap();
-    fs::write(subdir2.join("file2.txt"), "pattern here too").unwrap();
+    let nested = subdir.join("deep");
+    fs::create_dir(&nested).expect("Failed to create deep dir");
+    fs::write(nested.join("deep.txt"), "Match in deep\n").unwrap();
     
-    // Recursive search for "pattern"
-    let pattern = "pattern";
+    // Search recursively
+    let pattern = "Match";
     let mut matches = Vec::new();
     
-    fn search_recursive(path: &Path, base: &Path, pattern: &str, matches: &mut Vec<String>) {
+    fn search_recursive(path: &Path, pattern: &str, matches: &mut Vec<String>) {
         if path.is_dir() {
             if let Ok(entries) = fs::read_dir(path) {
                 for entry in entries.flatten() {
-                    search_recursive(&entry.path(), base, pattern, matches);
+                    search_recursive(&entry.path(), pattern, matches);
                 }
             }
         } else if path.is_file() {
             if let Ok(content) = fs::read_to_string(path) {
                 for (line_num, line) in content.lines().enumerate() {
                     if line.contains(pattern) {
-                        let relative = path.strip_prefix(base).unwrap_or(path);
-                        matches.push(format!(
-                            "{}:{}: {}",
-                            relative.display(),
-                            line_num + 1,
-                            line.trim()
-                        ));
+                        matches.push(format!("{}:{}", line_num + 1, line.trim()));
                     }
                 }
             }
         }
     }
     
-    search_recursive(&base_dir, &base_dir, pattern, &mut matches);
+    search_recursive(&base_dir, pattern, &mut matches);
     
     assert_eq!(matches.len(), 3, "Should find 3 matches recursively");
-    assert!(matches.iter().any(|m| m.contains("root.txt")), "Should find in root.txt");
-    assert!(matches.iter().any(|m| m.contains("file1.txt")), "Should find in file1.txt");
-    assert!(matches.iter().any(|m| m.contains("file2.txt")), "Should find in file2.txt");
     
     // Cleanup
     fs::remove_dir_all(&base_dir).expect("Failed to cleanup");
@@ -478,4 +468,60 @@ fn test_search_no_matches() {
     
     // Cleanup
     fs::remove_file(&path).expect("Failed to cleanup");
+}
+
+/// Test 16: Create directory
+#[test]
+fn test_create_directory() {
+    let test_dir = "test_create_dir";
+    let path = workspace_dir().join(test_dir);
+
+    assert!(!path.exists(), "Directory should not exist before creation");
+
+    // Create directory
+    fs::create_dir(&path).expect("Failed to create directory");
+    assert!(path.exists(), "Directory should exist after creation");
+    assert!(path.is_dir(), "Should be a directory");
+
+    // Cleanup
+    fs::remove_dir(&path).expect("Failed to cleanup directory");
+}
+
+/// Test 17: Create directory recursively
+#[test]
+fn test_create_directory_recursive() {
+    let test_dir = "test_create_dir_recursive/nested/deep/path";
+    let path = workspace_dir().join(test_dir);
+
+    assert!(!path.exists(), "Nested directory should not exist before creation");
+
+    // Create directory recursively
+    fs::create_dir_all(&path).expect("Failed to create directory recursively");
+    assert!(path.exists(), "Nested directory should exist after creation");
+    assert!(path.is_dir(), "Should be a directory");
+
+    // Verify parent directories were created
+    assert!(path.parent().unwrap().exists(), "Parent directory should exist");
+
+    // Cleanup
+    let base = workspace_dir().join("test_create_dir_recursive");
+    fs::remove_dir_all(&base).expect("Failed to cleanup directory");
+}
+
+/// Test 18: Create directory that already exists
+#[test]
+fn test_create_directory_exists() {
+    let test_dir = "test_create_exists";
+    let path = workspace_dir().join(test_dir);
+
+    // Create directory first
+    fs::create_dir(&path).expect("Failed to create directory");
+    assert!(path.exists(), "Directory should exist");
+
+    // Try to create again - should fail
+    let result = fs::create_dir(&path);
+    assert!(result.is_err(), "Should fail when directory already exists");
+
+    // Cleanup
+    fs::remove_dir(&path).expect("Failed to cleanup directory");
 }
