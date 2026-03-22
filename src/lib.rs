@@ -8,6 +8,10 @@ pub const DEFAULT_MAX_TURNS: usize = 32;
 pub const DEFAULT_OUTPUT_LIMIT: usize = 16_000;
 pub const DEFAULT_READ_LIMIT: usize = 400;
 
+pub fn json_schema_for<T: schemars::JsonSchema>() -> serde_json::Value {
+    serde_json::to_value(schemars::schema_for!(T)).expect("json schema should serialize")
+}
+
 /// Agent state shared across tools
 #[derive(Clone)]
 pub struct AgentState {

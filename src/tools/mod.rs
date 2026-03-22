@@ -11,6 +11,7 @@ pub mod bash;
 pub mod file;
 pub mod registry;
 pub mod search;
+pub mod skill;
 
 // Re-export commonly used types
 pub use bash::BashTool;
@@ -19,3 +20,4 @@ pub use file::{
 };
 pub use registry::{ToolRegistry, ToolRegistryExt};
 pub use search::{ListFilesTool, SearchFilesTool};
+pub use skill::LoadSkillTool;

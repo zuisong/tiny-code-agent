@@ -4,9 +4,10 @@
 
 use std::sync::Arc;
 
+use schemars::JsonSchema;
 use tokio::process::Command;
 
-use crate::{AgentError, AgentState, truncate_chars};
+use crate::{AgentError, AgentState, json_schema_for, truncate_chars};
 
 #[derive(Clone)]
 pub struct BashTool {
@@ -23,8 +24,9 @@ impl BashTool {
 use rig::tool::Tool;
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct BashArgs {
+    /// A shell command to run in the workspace.
     command: String,
 }
 
@@ -35,21 +37,11 @@ impl Tool for BashTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Run a shell command inside the current workspace. Use this to inspect files, run tests, format code, and perform coding work. Destructive or privileged commands are blocked.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "command": {
-                        "type": "string",
-                        "description": "A shell command to run in the workspace."
-                    }
-                },
-                "required": ["command"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description: "Run a shell command inside the current workspace. Use this to inspect files, run tests, format code, and perform coding work. Destructive or privileged commands are blocked.".to_string(),
+            parameters: json_schema_for::<BashArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {

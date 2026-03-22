@@ -6,9 +6,12 @@
 use std::fs;
 use std::sync::Arc;
 
-use crate::{AgentError, AgentState, DEFAULT_READ_LIMIT, safe_path, truncate_lines};
+use crate::{
+    AgentError, AgentState, DEFAULT_READ_LIMIT, json_schema_for, safe_path, truncate_lines,
+};
 
 use rig::tool::Tool;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// Read file contents
@@ -23,9 +26,11 @@ impl ReadFileTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ReadFileArgs {
+    /// Relative path inside the workspace.
     path: String,
+    /// Optional maximum number of lines to return.
     limit: Option<usize>,
 }
 
@@ -36,25 +41,13 @@ impl Tool for ReadFileTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Read a file from the workspace. Prefer this over shelling out for file contents.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Relative path inside the workspace."
-                    },
-                    "limit": {
-                        "type": "integer",
-                        "description": "Optional maximum number of lines to return."
-                    }
-                },
-                "required": ["path"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description:
+                "Read a file from the workspace. Prefer this over shelling out for file contents."
+                    .to_string(),
+            parameters: json_schema_for::<ReadFileArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -79,9 +72,11 @@ impl WriteFileTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct WriteFileArgs {
+    /// Relative path inside the workspace.
     path: String,
+    /// Entire file contents.
     content: String,
 }
 
@@ -92,25 +87,13 @@ impl Tool for WriteFileTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Write a full file inside the workspace. Creates parent directories when needed.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Relative path inside the workspace."
-                    },
-                    "content": {
-                        "type": "string",
-                        "description": "Entire file contents."
-                    }
-                },
-                "required": ["path", "content"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description:
+                "Write a full file inside the workspace. Creates parent directories when needed."
+                    .to_string(),
+            parameters: json_schema_for::<WriteFileArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -146,11 +129,15 @@ impl EditFileTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct EditFileArgs {
+    /// Relative path inside the workspace.
     path: String,
+    /// Exact text to replace.
     old_text: String,
+    /// Replacement text.
     new_text: String,
+    /// Which occurrence to replace (1-indexed). Defaults to 1.
     occurrence: Option<usize>,
 }
 
@@ -161,33 +148,11 @@ impl Tool for EditFileTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Replace an exact occurrence of old_text with new_text in a file. By default replaces the first occurrence, but you can specify which occurrence to replace using the occurrence parameter (1-indexed).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Relative path inside the workspace."
-                    },
-                    "old_text": {
-                        "type": "string",
-                        "description": "Exact text to replace."
-                    },
-                    "new_text": {
-                        "type": "string",
-                        "description": "Replacement text."
-                    },
-                    "occurrence": {
-                        "type": "integer",
-                        "description": "Which occurrence to replace (1-indexed). Defaults to 1 (first occurrence)."
-                    }
-                },
-                "required": ["path", "old_text", "new_text"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description: "Replace an exact occurrence of old_text with new_text in a file. By default replaces the first occurrence, but you can specify which occurrence to replace using the occurrence parameter (1-indexed).".to_string(),
+            parameters: json_schema_for::<EditFileArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -258,8 +223,9 @@ impl DeleteFileTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct DeleteFileArgs {
+    /// Relative path inside the workspace.
     path: String,
 }
 
@@ -270,21 +236,11 @@ impl Tool for DeleteFileTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Delete a file from the workspace. Use with caution as this operation cannot be undone.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Relative path inside the workspace."
-                    }
-                },
-                "required": ["path"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description: "Delete a file from the workspace. Use with caution as this operation cannot be undone.".to_string(),
+            parameters: json_schema_for::<DeleteFileArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -322,9 +278,11 @@ impl CreateDirectoryTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct CreateDirectoryArgs {
+    /// Relative path inside the workspace for the directory to create.
     path: String,
+    /// If true, create parent directories as needed. Defaults to true.
     recursive: Option<bool>,
 }
 
@@ -335,25 +293,11 @@ impl Tool for CreateDirectoryTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Create a directory inside the workspace. Can create parent directories recursively.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Relative path inside the workspace for the directory to create."
-                    },
-                    "recursive": {
-                        "type": "boolean",
-                        "description": "If true, create parent directories as needed. Defaults to true."
-                    }
-                },
-                "required": ["path"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description: "Create a directory inside the workspace. Can create parent directories recursively.".to_string(),
+            parameters: json_schema_for::<CreateDirectoryArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -406,9 +350,11 @@ impl MoveFileTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct MoveFileArgs {
+    /// Source path relative to the workspace.
     source: String,
+    /// Destination path relative to the workspace.
     destination: String,
 }
 
@@ -419,25 +365,11 @@ impl Tool for MoveFileTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Move or rename a file or directory within the workspace. Will not overwrite an existing destination.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "source": {
-                        "type": "string",
-                        "description": "Source path relative to the workspace."
-                    },
-                    "destination": {
-                        "type": "string",
-                        "description": "Destination path relative to the workspace."
-                    }
-                },
-                "required": ["source", "destination"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description: "Move or rename a file or directory within the workspace. Will not overwrite an existing destination.".to_string(),
+            parameters: json_schema_for::<MoveFileArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {

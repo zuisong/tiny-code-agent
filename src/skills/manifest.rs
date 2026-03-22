@@ -139,6 +139,23 @@ impl SkillRegistry {
         self.manifests.values().collect()
     }
 
+    pub fn descriptions_for_system_prompt(&self) -> String {
+        if self.manifests.is_empty() {
+            return "(no skills available)".to_string();
+        }
+
+        self.manifests
+            .values()
+            .map(|skill| {
+                format!(
+                    "  - {}: {}",
+                    skill.frontmatter.name, skill.frontmatter.description
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     pub fn load_dir(path: impl AsRef<Path>) -> Result<Self, SkillManifestError> {
         let mut registry = Self::new();
         let path = path.as_ref();

@@ -5,6 +5,19 @@
 
 use std::collections::HashSet;
 
+use crate::{
+    json_schema_for,
+    tools::{
+        bash::BashArgs,
+        file::{
+            CreateDirectoryArgs, DeleteFileArgs, EditFileArgs, MoveFileArgs, ReadFileArgs,
+            WriteFileArgs,
+        },
+        search::{ListFilesArgs, SearchFilesArgs},
+        skill::LoadSkillArgs,
+    },
+};
+
 /// Tool registry for managing tool metadata
 ///
 /// This registry maintains a collection of tool names for tracking
@@ -82,6 +95,7 @@ impl ToolRegistryExt for ToolRegistry {
         self.register("search_files".to_string());
         self.register("create_directory".to_string());
         self.register("move_file".to_string());
+        self.register("load_skill".to_string());
     }
 }
 
@@ -96,16 +110,7 @@ pub fn builtin_tool_definitions() -> Vec<(&'static str, serde_json::Value)> {
             serde_json::json!({
                 "name": "bash",
                 "description": "Run a shell command inside the current workspace. Use this to inspect files, run tests, format code, and perform coding work. Destructive or privileged commands are blocked.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "command": {
-                            "type": "string",
-                            "description": "A shell command to run in the workspace."
-                        }
-                    },
-                    "required": ["command"]
-                }
+                "parameters": json_schema_for::<BashArgs>()
             }),
         ),
         (
@@ -113,20 +118,7 @@ pub fn builtin_tool_definitions() -> Vec<(&'static str, serde_json::Value)> {
             serde_json::json!({
                 "name": "read_file",
                 "description": "Read a file from the workspace. Prefer this over shelling out for file contents.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Relative path inside the workspace."
-                        },
-                        "limit": {
-                            "type": "integer",
-                            "description": "Optional maximum number of lines to return."
-                        }
-                    },
-                    "required": ["path"]
-                }
+                "parameters": json_schema_for::<ReadFileArgs>()
             }),
         ),
         (
@@ -134,20 +126,7 @@ pub fn builtin_tool_definitions() -> Vec<(&'static str, serde_json::Value)> {
             serde_json::json!({
                 "name": "write_file",
                 "description": "Write a full file inside the workspace. Creates parent directories when needed.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Relative path inside the workspace for the directory to create."
-                        },
-                        "content": {
-                            "type": "string",
-                            "description": "Entire file contents."
-                        }
-                    },
-                    "required": ["path", "content"]
-                }
+                "parameters": json_schema_for::<WriteFileArgs>()
             }),
         ),
         (
@@ -155,28 +134,7 @@ pub fn builtin_tool_definitions() -> Vec<(&'static str, serde_json::Value)> {
             serde_json::json!({
                 "name": "edit_file",
                 "description": "Replace an exact occurrence of old_text with new_text in a file. By default replaces the first occurrence, but you can specify which occurrence to replace using the occurrence parameter (1-indexed).",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Relative path inside the workspace."
-                        },
-                        "old_text": {
-                            "type": "string",
-                            "description": "Exact text to replace."
-                        },
-                        "new_text": {
-                            "type": "string",
-                            "description": "Replacement text."
-                        },
-                        "occurrence": {
-                            "type": "integer",
-                            "description": "Which occurrence to replace (1-indexed). Defaults to 1 (first occurrence)."
-                        }
-                    },
-                    "required": ["path", "old_text", "new_text"]
-                }
+                "parameters": json_schema_for::<EditFileArgs>()
             }),
         ),
         (
@@ -184,16 +142,7 @@ pub fn builtin_tool_definitions() -> Vec<(&'static str, serde_json::Value)> {
             serde_json::json!({
                 "name": "delete_file",
                 "description": "Delete a file from the workspace. Use with caution as this operation cannot be undone.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Relative path inside the workspace."
-                        }
-                    },
-                    "required": ["path"]
-                }
+                "parameters": json_schema_for::<DeleteFileArgs>()
             }),
         ),
         (
@@ -201,20 +150,7 @@ pub fn builtin_tool_definitions() -> Vec<(&'static str, serde_json::Value)> {
             serde_json::json!({
                 "name": "list_files",
                 "description": "List files and directories in the workspace. Can list recursively to explore the project structure.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {
-                            "type": "string",
-                            "description": "Relative path inside the workspace. Defaults to current directory."
-                        },
-                        "recursive": {
-                            "type": "boolean",
-                            "description": "If true, list files recursively. Defaults to false."
-                        }
-                    },
-                    "required": []
-                }
+                "parameters": json_schema_for::<ListFilesArgs>()
             }),
         ),
         (
@@ -222,24 +158,31 @@ pub fn builtin_tool_definitions() -> Vec<(&'static str, serde_json::Value)> {
             serde_json::json!({
                 "name": "search_files",
                 "description": "Search for a pattern in files within the workspace. Can search recursively to find all matches.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "pattern": {
-                            "type": "string",
-                            "description": "The text pattern to search for in files."
-                        },
-                        "path": {
-                            "type": "string",
-                            "description": "Relative path inside the workspace to search. Defaults to current directory."
-                        },
-                        "recursive": {
-                            "type": "boolean",
-                            "description": "If true, search recursively in subdirectories. Defaults to false."
-                        }
-                    },
-                    "required": ["pattern"]
-                }
+                "parameters": json_schema_for::<SearchFilesArgs>()
+            }),
+        ),
+        (
+            "create_directory",
+            serde_json::json!({
+                "name": "create_directory",
+                "description": "Create a directory inside the workspace. Can create parent directories recursively.",
+                "parameters": json_schema_for::<CreateDirectoryArgs>()
+            }),
+        ),
+        (
+            "move_file",
+            serde_json::json!({
+                "name": "move_file",
+                "description": "Move or rename a file or directory within the workspace. Will not overwrite an existing destination.",
+                "parameters": json_schema_for::<MoveFileArgs>()
+            }),
+        ),
+        (
+            "load_skill",
+            serde_json::json!({
+                "name": "load_skill",
+                "description": "Load a skill by name to get its full instructions on demand.",
+                "parameters": json_schema_for::<LoadSkillArgs>()
             }),
         ),
     ]

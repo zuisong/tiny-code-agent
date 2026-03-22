@@ -6,9 +6,10 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::{AgentError, AgentState, safe_path};
+use crate::{AgentError, AgentState, json_schema_for, safe_path};
 
 use rig::tool::Tool;
+use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// List files in a directory
@@ -23,9 +24,11 @@ impl ListFilesTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct ListFilesArgs {
+    /// Relative path inside the workspace. Defaults to current directory.
     path: Option<String>,
+    /// If true, list files recursively. Defaults to false.
     recursive: Option<bool>,
 }
 
@@ -36,25 +39,11 @@ impl Tool for ListFilesTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "List files and directories in the workspace. Can list recursively to explore the project structure.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "path": {
-                        "type": "string",
-                        "description": "Relative path inside the workspace. Defaults to current directory."
-                    },
-                    "recursive": {
-                        "type": "boolean",
-                        "description": "If true, list files recursively. Defaults to false."
-                    }
-                },
-                "required": []
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description: "List files and directories in the workspace. Can list recursively to explore the project structure.".to_string(),
+            parameters: json_schema_for::<ListFilesArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -83,10 +72,13 @@ impl SearchFilesTool {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, JsonSchema)]
 pub struct SearchFilesArgs {
+    /// The text pattern to search for in files.
     pattern: String,
+    /// Relative path inside the workspace to search. Defaults to current directory.
     path: Option<String>,
+    /// If true, search recursively in subdirectories. Defaults to false.
     recursive: Option<bool>,
 }
 
@@ -97,29 +89,11 @@ impl Tool for SearchFilesTool {
     type Output = String;
 
     async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        serde_json::from_value(serde_json::json!({
-            "name": Self::NAME,
-            "description": "Search for a pattern in files within the workspace. Can search recursively to find all matches.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "pattern": {
-                        "type": "string",
-                        "description": "The text pattern to search for in files."
-                    },
-                    "path": {
-                        "type": "string",
-                        "description": "Relative path inside the workspace to search. Defaults to current directory."
-                    },
-                    "recursive": {
-                        "type": "boolean",
-                        "description": "If true, search recursively in subdirectories. Defaults to false."
-                    }
-                },
-                "required": ["pattern"]
-            }
-        }))
-        .expect("valid tool definition")
+        rig::completion::ToolDefinition {
+            name: Self::NAME.to_string(),
+            description: "Search for a pattern in files within the workspace. Can search recursively to find all matches.".to_string(),
+            parameters: json_schema_for::<SearchFilesArgs>(),
+        }
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {

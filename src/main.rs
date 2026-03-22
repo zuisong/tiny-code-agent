@@ -1,4 +1,5 @@
 use std::env;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use dotenvy::dotenv;
@@ -25,8 +26,8 @@ async fn main() -> Result<()> {
     let state = build_state(workdir);
     let client = openai::CompletionsClient::from_env();
     let model = env::var("MODEL_NAME").unwrap_or_else(|_| openai::GPT_4O_MINI.to_string());
-    let agent = build_agent(client, model, state);
-    let skills = SkillRegistry::load_dir("skills").context("failed to load skills")?;
+    let skills = Arc::new(SkillRegistry::load_dir("skills").context("failed to load skills")?);
+    let agent = build_agent(client, model, state, Arc::clone(&skills));
 
     let cli_args: Vec<String> = env::args().skip(1).collect();
     if !cli_args.is_empty() {
@@ -42,5 +43,5 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    cli::repl::run_repl(agent, LoggingHook, skills).await
+    cli::repl::run_repl(agent, LoggingHook, (*skills).clone()).await
 }

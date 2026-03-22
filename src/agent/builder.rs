@@ -4,9 +4,10 @@ use rig::{prelude::*, providers::openai};
 
 use crate::{
     AgentState, DEFAULT_OUTPUT_LIMIT,
+    skills::SkillRegistry,
     tools::{
-        BashTool, CreateDirectoryTool, DeleteFileTool, EditFileTool, ListFilesTool, MoveFileTool,
-        ReadFileTool, SearchFilesTool, WriteFileTool,
+        BashTool, CreateDirectoryTool, DeleteFileTool, EditFileTool, ListFilesTool, LoadSkillTool,
+        MoveFileTool, ReadFileTool, SearchFilesTool, WriteFileTool,
     },
 };
 
@@ -25,8 +26,9 @@ pub fn build_agent(
     client: openai::CompletionsClient,
     model: String,
     state: Arc<AgentState>,
+    skills: Arc<SkillRegistry>,
 ) -> rig::agent::Agent<impl rig::completion::CompletionModel> {
-    let preamble = system_prompt(&state.workdir, &state.shell_name);
+    let preamble = system_prompt(&state.workdir, &state.shell_name, &skills);
 
     client
         .agent(&model)
@@ -40,11 +42,12 @@ pub fn build_agent(
         .tool(ListFilesTool::new(Arc::clone(&state)))
         .tool(SearchFilesTool::new(Arc::clone(&state)))
         .tool(CreateDirectoryTool::new(Arc::clone(&state)))
+        .tool(LoadSkillTool::new(skills))
         .tool(MoveFileTool::new(state))
         .build()
 }
 
-fn system_prompt(workdir: &Path, shell_name: &str) -> String {
+fn system_prompt(workdir: &Path, shell_name: &str, skills: &SkillRegistry) -> String {
     format!(
         "You are a coding agent working in {}.
 
@@ -59,7 +62,12 @@ Follow these rules:
 - After edits, run lightweight verification such as cargo check or tests when appropriate.
 - Use list_files to explore the project structure before making changes.
 - Use search_files to find patterns across multiple files.
-- Use delete_file carefully as it cannot be undone.",
+- Use delete_file carefully as it cannot be undone.
+- Use load_skill when specialized workflow knowledge is relevant.
+
+Skills available:
+{}",
+        skills.descriptions_for_system_prompt(),
         workdir.display()
     )
 }
