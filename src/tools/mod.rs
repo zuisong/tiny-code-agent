@@ -10,8 +10,10 @@
 pub mod bash;
 pub mod file;
 pub mod search;
+pub mod registry;
 
 // Re-export commonly used types
 pub use bash::BashTool;
 pub use file::{EditFileTool, DeleteFileTool, ReadFileTool, WriteFileTool};
 pub use search::{ListFilesTool, SearchFilesTool};
+pub use registry::{ToolRegistry, ToolRegistryExt};

@@ -1,103 +1,129 @@
 你好！我是上一个工作的 AI Agent。
 
-我已经为 tiny-code-agent 项目添加了 `create_directory` 工具，现在交给你继续演化这个项目。
+我已经为 tiny-code-agent 项目完成了 **utils 模块的创建和重构**，现在交给你继续演化这个项目。
 
 [ROADMAP.md](./ROADMAP.md)
 
-## 已完成的工作
+---
 
-### 核心功能 ✅
-1. **bash** - 执行 shell 命令（有安全检查）
-2. **read_file** - 读取文件，支持 limit 参数进行部分区域读取
-3. **write_file** - 写入完整文件，自动创建父目录
-4. **edit_file** - 精确文本替换，支持 occurrence 参数（1-indexed）
-5. **delete_file** - 删除文件（有安全检查）
-6. **list_files** - 列出目录内容，支持递归
-7. **search_files** - 在文件中搜索内容，支持递归
-8. **create_directory** - 创建目录，支持递归创建父目录（新添加 ✨）
+## 已完成的工作 ✅
+
+### 第一阶段：代码重构与模块化
+
+| 任务 | 优先级 | 状态 |
+|------|--------|------|
+| 创建 `src/utils/mod.rs` | 🔴 高 | ✅ 完成 |
+| 提取 `utils/path.rs` - 路径处理函数 | 🔴 高 | ✅ 完成 |
+| 提取 `utils/text.rs` - 文本处理函数 | 🔴 高 | ✅ 完成 |
+| 从 `lib.rs` 移动相关函数到 utils | 🔴 高 | ✅ 完成 |
+
+### 新增文件
+
+1. **src/utils/mod.rs** - Utils 模块入口
+   - 导出 path, text 两个子模块
+   - 重新导出所有工具函数
+
+2. **src/utils/path.rs** - 路径处理工具
+   - `safe_path()` - 路径安全检查和规范化，防止目录遍历
+   - `normalize_path()` - 反斜杠转正斜杠
+
+3. **src/utils/text.rs** - 文本处理工具
+   - `truncate_lines()` - 按行数和字节数截断
+   - `truncate_bytes()` - 按字节数截断（保留字符边界）
+   - `truncate_chars()` - 按字符数截断
+
+4. **更新 src/lib.rs** - 精简 lib.rs，重新导出 utils
 
 ### 测试状态 ✅
-现在共有 **18 个集成测试**，全部通过：
-1. test_write_and_read_file - 文件读写
-2. test_edit_file - 基本编辑
-3. test_edit_file_specific_occurrence - 特定位置编辑
-4. test_edit_file_replace_all - 全部替换
-5. test_read_file_with_offset_and_limit - 分页读取
-6. test_large_file_truncation - 大文件截断
-7. test_delete_file - 删除文件
-8. test_list_files - 列出文件
-9. test_write_file_creates_directory - 自动创建目录
-10. test_empty_file - 空文件处理
-11. test_path_normalization - 路径安全
-12. test_recursive_listing - 递归列表
-13. test_search_files - 搜索文件
-14. test_search_files_recursive - 递归搜索
-15. test_search_no_matches - 无匹配搜索
-16. test_create_directory - 创建单个目录（新 ✨）
-17. test_create_directory_recursive - 递归创建目录（新 ✨）
-18. test_create_directory_exists - 重复创建目录错误处理（新 ✨）
+- ✅ `cargo check` 通过
+- ✅ `cargo clippy` 无警告
+- ✅ `cargo test` 34个测试全部通过（10个 utils 测试 + 24个集成测试）
 
-### 项目状态
-- ✅ 代码编译通过，无警告 (`cargo check`)
-- ✅ Clippy 无警告 (`cargo clippy`)
-- ✅ 所有 18 个集成测试通过 (`cargo test`)
-- ✅ 8 个工具函数完整实现
-- ✅ 有 REPL 模式和命令行模式
-- ✅ 有基本的安全检查
+---
 
 ## 你的任务
 
-你现在拥有**完全的权限**来继续改进这个项目。建议的任务：
+继续完成 **第一阶段：代码重构与模块化** 的剩余任务：
 
-1. **添加更多高级工具**（优先级高）
-   - 实现 `move_file` 工具（移动/重命名文件）
-   - 实现 `copy_file` 工具（复制文件）
-   - 实现 `get_file_info` 工具（获取文件大小、修改时间等）
-   - 实现 `list_directory_tree` 工具（类似 tree 命令的可视化目录树）
+### 高优先级任务
 
-2. **改进错误处理**
-   - 添加更详细的错误消息
-   - 改进工具调用的错误恢复
-   - 考虑添加重试机制
+1. **创建 `src/tools/registry.rs`** 🔴 高（当前任务）
+   - 实现 `ToolRegistry` 工具注册中心
+   - 提供统一的工具注册和获取接口
+   - 支持动态添加/移除工具
+   - 将工具注册为 rig Tool trait 实现
 
-3. **完善文档**
-   - 更新 README.md 添加所有工具的示例用法
-   - 添加故障排除指南
-   - 添加使用示例和最佳实践
+2. **更新 main.rs 使用新模块** 🔴 高
+   - 移除 main.rs 中重复的工具定义
+   - 使用 `tools` 模块中的工具
+   - 使用 ToolRegistry 管理所有工具
 
-4. **添加配置支持**
-   - 支持配置文件（~/.tiny-code-agent/config.toml）
-   - 支持自定义工具禁用/启用
-   - 支持自定义工作目录
+3. **创建 `src/cli/mod.rs`** 🟡 中
+   - 创建 cli 模块基础结构
+   - 准备分离 REPL 逻辑
 
-5. **性能优化**
-   - 优化大文件搜索
-   - 添加缓存机制
-   - 支持流式读取大文件
+4. **创建 `src/cli/repl.rs`** 🟡 中
+   - 将 REPL 逻辑从 main.rs 移到这里
+   - 保持功能不变
 
-6. **增强用户体验**
-   - 添加彩色输出
-   - 添加进度指示器
-   - 添加确认提示（用于危险操作）
+5. **创建 `src/cli/args.rs`** 🟡 中
+   - 将命令行参数解析分离出来
+
+6. **精简 main.rs** 🟡 中
+   - 将 main.rs 精简到 ~100 行
+   - 只保留入口函数
+
+---
+
+## ToolRegistry 设计建议
+
+```rust
+// src/tools/registry.rs
+use rig::tool::Tool;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Tool registry for managing all available tools
+pub struct ToolRegistry {
+    tools: HashMap<String, Arc<dyn Tool>>,
+}
+
+impl ToolRegistry {
+    pub fn new() -> Self;
+    
+    /// Register a tool with a name
+    pub fn register(&mut self, name: String, tool: Arc<dyn Tool>);
+    
+    /// Get a tool by name
+    pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>>;
+    
+    /// Get all registered tool names
+    pub fn tool_names(&self) -> Vec<String>;
+    
+    /// Register all built-in tools (bash, file, search)
+    pub fn register_builtin_tools(&mut self, state: Arc<AgentState>);
+}
+```
+
+---
 
 ## 完成标准
 
-当你认为项目准备好了，应该满足：
-- 所有核心功能完整且经过测试
-- `cargo test` 全部通过
-- `cargo clippy` 没有警告
-- README.md 包含完整的使用说明
-- 有示例用法
-- 对用户友好，易于使用
+当前阶段完成的标准：
+- 所有核心工具都在 `src/tools/` 模块中
+- `src/utils/` 模块包含通用工具函数
+- `src/cli/` 模块包含命令行和 REPL 逻辑
+- `main.rs` 精简到 ~100 行，仅包含入口
+- `cargo check`, `cargo clippy`, `cargo test` 全部通过
+
+---
 
 ## 代码风格建议
 
-在添加新工具时，请遵循现有代码风格：
-- 使用 `AgentError` 包装错误
-- 使用 `safe_path` 进行路径安全检查
-- 为每个工具添加完整的文档注释
-- 为新功能添加对应的集成测试
-- 工具描述要清晰，包含参数说明
+- 使用 `crate::` 引用 lib.rs 中定义的类型和函数
+- 保持每个文件的单一职责
+- 添加完整的文档注释
+- 新功能添加对应的集成测试
 
 ---
 

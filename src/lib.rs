@@ -30,3 +30,4 @@ pub mod tools;
 
 // Re-export utilities for convenience
 pub use utils::{safe_path, normalize_path, truncate_lines, truncate_bytes, truncate_chars};
+pub use tools::{ToolRegistry, ToolRegistryExt};
