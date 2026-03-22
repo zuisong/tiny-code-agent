@@ -6,7 +6,7 @@
 use std::fs;
 use std::sync::Arc;
 
-use crate::{safe_path, truncate_lines, AgentError, AgentState, DEFAULT_READ_LIMIT};
+use crate::{AgentError, AgentState, DEFAULT_READ_LIMIT, safe_path, truncate_lines};
 
 use rig::tool::Tool;
 use serde::Deserialize;
@@ -199,7 +199,7 @@ impl Tool for EditFileTool {
         let occurrence = args.occurrence.unwrap_or(1);
         if occurrence == 0 {
             return Err(AgentError::Message(
-                "occurrence must be 1 or greater".to_string()
+                "occurrence must be 1 or greater".to_string(),
             ));
         }
 
@@ -307,5 +307,164 @@ impl Tool for DeleteFileTool {
         })?;
 
         Ok(format!("Deleted {}", args.path))
+    }
+}
+
+/// Create a directory
+#[derive(Clone)]
+pub struct CreateDirectoryTool {
+    state: Arc<AgentState>,
+}
+
+impl CreateDirectoryTool {
+    pub fn new(state: Arc<AgentState>) -> Self {
+        Self { state }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateDirectoryArgs {
+    path: String,
+    recursive: Option<bool>,
+}
+
+impl Tool for CreateDirectoryTool {
+    const NAME: &'static str = "create_directory";
+    type Error = AgentError;
+    type Args = CreateDirectoryArgs;
+    type Output = String;
+
+    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
+        serde_json::from_value(serde_json::json!({
+            "name": Self::NAME,
+            "description": "Create a directory inside the workspace. Can create parent directories recursively.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Relative path inside the workspace for the directory to create."
+                    },
+                    "recursive": {
+                        "type": "boolean",
+                        "description": "If true, create parent directories as needed. Defaults to true."
+                    }
+                },
+                "required": ["path"]
+            }
+        }))
+        .expect("valid tool definition")
+    }
+
+    async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
+        let path = safe_path(&self.state.workdir, &args.path)?;
+
+        if path.exists() {
+            return Err(AgentError::Message(format!(
+                "create_directory failed: {} already exists",
+                args.path
+            )));
+        }
+
+        if args.recursive.unwrap_or(true) {
+            fs::create_dir_all(&path).map_err(|err| {
+                AgentError::Message(format!("create_directory failed for {}: {err}", args.path))
+            })?;
+        } else {
+            let parent = path.parent().ok_or_else(|| {
+                AgentError::Message(format!(
+                    "create_directory failed: invalid path {}",
+                    args.path
+                ))
+            })?;
+
+            if !parent.exists() {
+                return Err(AgentError::Message(format!(
+                    "create_directory failed: parent directory does not exist for {}. Use recursive=true to create parent directories.",
+                    args.path
+                )));
+            }
+
+            fs::create_dir(&path).map_err(|err| {
+                AgentError::Message(format!("create_directory failed for {}: {err}", args.path))
+            })?;
+        }
+
+        Ok(format!("Created directory: {}", args.path))
+    }
+}
+
+/// Move or rename a file/directory
+#[derive(Clone)]
+pub struct MoveFileTool {
+    state: Arc<AgentState>,
+}
+
+impl MoveFileTool {
+    pub fn new(state: Arc<AgentState>) -> Self {
+        Self { state }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MoveFileArgs {
+    source: String,
+    destination: String,
+}
+
+impl Tool for MoveFileTool {
+    const NAME: &'static str = "move_file";
+    type Error = AgentError;
+    type Args = MoveFileArgs;
+    type Output = String;
+
+    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
+        serde_json::from_value(serde_json::json!({
+            "name": Self::NAME,
+            "description": "Move or rename a file or directory within the workspace. Will not overwrite an existing destination.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "source": {
+                        "type": "string",
+                        "description": "Source path relative to the workspace."
+                    },
+                    "destination": {
+                        "type": "string",
+                        "description": "Destination path relative to the workspace."
+                    }
+                },
+                "required": ["source", "destination"]
+            }
+        }))
+        .expect("valid tool definition")
+    }
+
+    async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
+        let source = safe_path(&self.state.workdir, &args.source)?;
+        let destination = safe_path(&self.state.workdir, &args.destination)?;
+
+        if !source.exists() {
+            return Err(AgentError::Message(format!(
+                "move_file failed: source {} does not exist",
+                args.source
+            )));
+        }
+
+        if destination.exists() {
+            return Err(AgentError::Message(format!(
+                "move_file failed: destination {} already exists",
+                args.destination
+            )));
+        }
+
+        fs::rename(&source, &destination).map_err(|err| {
+            AgentError::Message(format!(
+                "move_file failed to move {} to {}: {err}",
+                args.source, args.destination
+            ))
+        })?;
+
+        Ok(format!("Moved {} to {}", args.source, args.destination))
     }
 }

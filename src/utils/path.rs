@@ -1,7 +1,7 @@
 //! Path handling utilities
 
-use std::path::{Component, Path, PathBuf};
 use crate::AgentError;
+use std::path::{Component, Path, PathBuf};
 
 /// Normalize a path and ensure it's within the workspace
 ///
@@ -47,9 +47,9 @@ pub fn safe_path(workdir: &Path, input: &str) -> Result<PathBuf, AgentError> {
         AgentError::Message(format!("Path resolution failed for '{}': {}", input, e))
     })?;
 
-    let workdir_abs = workdir.canonicalize().map_err(|e| {
-        AgentError::Message(format!("Workdir resolution failed: {}", e))
-    })?;
+    let workdir_abs = workdir
+        .canonicalize()
+        .map_err(|e| AgentError::Message(format!("Workdir resolution failed: {}", e)))?;
 
     if !full_path.starts_with(&workdir_abs) {
         return Err(AgentError::Message(format!(
@@ -79,12 +79,12 @@ mod tests {
         std::fs::create_dir_all(&test_dir).unwrap();
         let test_file = test_dir.join("file.txt");
         std::fs::write(&test_file, "test").unwrap();
-        
+
         let result = safe_path(&workdir, "test_safe_path/file.txt").unwrap();
         // Canonicalize workdir for comparison (macOS has /var/folders -> /private/var/folders symlink)
         let workdir_canonical = workdir.canonicalize().unwrap();
         assert!(result.starts_with(&workdir_canonical));
-        
+
         // Cleanup
         std::fs::remove_dir_all(&test_dir).ok();
     }

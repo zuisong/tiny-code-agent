@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::{safe_path, AgentError, AgentState};
+use crate::{AgentError, AgentState, safe_path};
 
 use rig::tool::Tool;
 use serde::Deserialize;
@@ -139,7 +139,10 @@ impl Tool for SearchFilesTool {
 /// List files in a single directory
 fn list_directory(path: &Path) -> Result<String, AgentError> {
     let entries = fs::read_dir(path).map_err(|err| {
-        AgentError::Message(format!("list_files failed to read {}: {err}", path.display()))
+        AgentError::Message(format!(
+            "list_files failed to read {}: {err}",
+            path.display()
+        ))
     })?;
 
     let mut files: Vec<String> = Vec::new();
@@ -196,9 +199,7 @@ fn list_recursive(path: &Path) -> Result<String, AgentError> {
     let mut result = String::new();
 
     fn visit(dir: &Path, prefix: &str, result: &mut String) -> std::io::Result<()> {
-        let entries: Vec<_> = fs::read_dir(dir)?
-            .filter_map(|e| e.ok())
-            .collect();
+        let entries: Vec<_> = fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
 
         for (i, entry) in entries.iter().enumerate() {
             let name = entry.file_name().to_string_lossy().to_string();
@@ -216,9 +217,8 @@ fn list_recursive(path: &Path) -> Result<String, AgentError> {
         Ok(())
     }
 
-    visit(path, "", &mut result).map_err(|err| {
-        AgentError::Message(format!("list_recursive failed: {err}"))
-    })?;
+    visit(path, "", &mut result)
+        .map_err(|err| AgentError::Message(format!("list_recursive failed: {err}")))?;
 
     if result.is_empty() {
         result = "(empty directory)".to_string();
@@ -230,7 +230,10 @@ fn list_recursive(path: &Path) -> Result<String, AgentError> {
 /// Search for pattern in a single directory
 fn search_directory(path: &Path, pattern: &str) -> Result<String, AgentError> {
     let entries = fs::read_dir(path).map_err(|err| {
-        AgentError::Message(format!("search_files failed to read {}: {err}", path.display()))
+        AgentError::Message(format!(
+            "search_files failed to read {}: {err}",
+            path.display()
+        ))
     })?;
 
     let mut matches: Vec<String> = Vec::new();
@@ -251,7 +254,8 @@ fn search_directory(path: &Path, pattern: &str) -> Result<String, AgentError> {
         let path = entry.path();
         let parent = path.parent();
         let base = parent.unwrap_or(&path);
-        let relative_path = path.strip_prefix(base)
+        let relative_path = path
+            .strip_prefix(base)
             .unwrap_or(&path)
             .to_string_lossy()
             .to_string();
@@ -270,8 +274,11 @@ fn search_directory(path: &Path, pattern: &str) -> Result<String, AgentError> {
     }
 
     if matches.is_empty() {
-        return Ok(format!("No matches found for '{}' in {}",
-            pattern, path.display()));
+        return Ok(format!(
+            "No matches found for '{}' in {}",
+            pattern,
+            path.display()
+        ));
     }
 
     matches.sort();
@@ -279,7 +286,11 @@ fn search_directory(path: &Path, pattern: &str) -> Result<String, AgentError> {
         "Found {} matches for '{}' in:\n{}",
         matches.len(),
         pattern,
-        matches.iter().map(|m| format!("  {m}")).collect::<Vec<_>>().join("\n")
+        matches
+            .iter()
+            .map(|m| format!("  {m}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     ))
 }
 
@@ -288,9 +299,7 @@ fn search_recursive(path: &Path, pattern: &str) -> Result<String, AgentError> {
     let mut matches: Vec<String> = Vec::new();
 
     fn visit(dir: &Path, pattern: &str, matches: &mut Vec<String>) -> std::io::Result<()> {
-        let entries: Vec<_> = fs::read_dir(dir)?
-            .filter_map(|e| e.ok())
-            .collect();
+        let entries: Vec<_> = fs::read_dir(dir)?.filter_map(|e| e.ok()).collect();
 
         for entry in entries {
             let file_type = entry.file_type()?;
@@ -315,13 +324,15 @@ fn search_recursive(path: &Path, pattern: &str) -> Result<String, AgentError> {
         Ok(())
     }
 
-    visit(path, pattern, &mut matches).map_err(|err| {
-        AgentError::Message(format!("search_recursive failed: {err}"))
-    })?;
+    visit(path, pattern, &mut matches)
+        .map_err(|err| AgentError::Message(format!("search_recursive failed: {err}")))?;
 
     if matches.is_empty() {
-        return Ok(format!("No matches found for '{}' in {}",
-            pattern, path.display()));
+        return Ok(format!(
+            "No matches found for '{}' in {}",
+            pattern,
+            path.display()
+        ));
     }
 
     // Get relative paths
@@ -337,6 +348,10 @@ fn search_recursive(path: &Path, pattern: &str) -> Result<String, AgentError> {
         "Found {} matches for '{}' in:\n{}",
         relative_matches.len(),
         pattern,
-        relative_matches.iter().map(|m| format!("  {m}")).collect::<Vec<_>>().join("\n")
+        relative_matches
+            .iter()
+            .map(|m| format!("  {m}"))
+            .collect::<Vec<_>>()
+            .join("\n")
     ))
 }

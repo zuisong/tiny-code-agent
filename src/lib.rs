@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-pub const DEFAULT_MAX_TURNS: usize = 1000;
+pub const DEFAULT_MAX_TURNS: usize = 32;
 pub const DEFAULT_OUTPUT_LIMIT: usize = 16_000;
 pub const DEFAULT_READ_LIMIT: usize = 400;
 
@@ -25,9 +25,9 @@ pub enum AgentError {
 }
 
 // Modules
-pub mod utils;
 pub mod tools;
+pub mod utils;
 
 // Re-export utilities for convenience
-pub use utils::{safe_path, normalize_path, truncate_lines, truncate_bytes, truncate_chars};
 pub use tools::{ToolRegistry, ToolRegistryExt};
+pub use utils::{normalize_path, safe_path, truncate_bytes, truncate_chars, truncate_lines};
