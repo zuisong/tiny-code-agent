@@ -350,3 +350,132 @@ fn test_recursive_listing() {
     // Cleanup
     fs::remove_dir_all(&base_dir).expect("Failed to cleanup");
 }
+
+/// Test 13: Search files for pattern
+#[test]
+fn test_search_files() {
+    let base_dir = workspace_dir().join("test_search");
+    fs::create_dir_all(&base_dir).expect("Failed to create base dir");
+    
+    // Create files with different content
+    fs::write(base_dir.join("file1.txt"), "Hello World\nThis is a test\n").unwrap();
+    fs::write(base_dir.join("file2.rs"), "fn hello() { println!(\"Hello\"); }").unwrap();
+    fs::write(base_dir.join("file3.txt"), "No match here\nJust some text\n").unwrap();
+    
+    // Search for "Hello" in the directory
+    let pattern = "Hello";
+    let mut matches = Vec::new();
+    
+    fn search_in_file(path: &Path, pattern: &str, matches: &mut Vec<String>) -> std::io::Result<()> {
+        let content = fs::read_to_string(path)?;
+        for (line_num, line) in content.lines().enumerate() {
+            if line.contains(pattern) {
+                let relative = path
+                    .strip_prefix(workspace_dir().join("test_search"))
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .to_string();
+                matches.push(format!("{}:{}: {}", relative, line_num + 1, line.trim()));
+            }
+        }
+        Ok(())
+    }
+    
+    if let Ok(entries) = fs::read_dir(&base_dir) {
+        for entry in entries.flatten() {
+            if entry.path().is_file() {
+                let _ = search_in_file(&entry.path(), pattern, &mut matches);
+            }
+        }
+    }
+    
+    assert_eq!(matches.len(), 2, "Should find 2 matches");
+    assert!(matches.iter().any(|m| m.contains("file1.txt")), "Should find in file1.txt");
+    assert!(matches.iter().any(|m| m.contains("file2.rs")), "Should find in file2.rs");
+    
+    // Cleanup
+    fs::remove_dir_all(&base_dir).expect("Failed to cleanup");
+}
+
+/// Test 14: Search files recursively
+#[test]
+fn test_search_files_recursive() {
+    let base_dir = workspace_dir().join("test_search_recursive");
+    fs::create_dir_all(&base_dir).expect("Failed to create base dir");
+    
+    // Create files at root
+    fs::write(base_dir.join("root.txt"), "pattern here").unwrap();
+    
+    // Create files in subdirectories
+    let subdir1 = base_dir.join("subdir1");
+    fs::create_dir(&subdir1).unwrap();
+    fs::write(subdir1.join("file1.txt"), "pattern found").unwrap();
+    
+    let subdir2 = subdir1.join("subdir2");
+    fs::create_dir(&subdir2).unwrap();
+    fs::write(subdir2.join("file2.txt"), "pattern here too").unwrap();
+    
+    // Recursive search for "pattern"
+    let pattern = "pattern";
+    let mut matches = Vec::new();
+    
+    fn search_recursive(path: &Path, base: &Path, pattern: &str, matches: &mut Vec<String>) {
+        if path.is_dir() {
+            if let Ok(entries) = fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    search_recursive(&entry.path(), base, pattern, matches);
+                }
+            }
+        } else if path.is_file() {
+            if let Ok(content) = fs::read_to_string(path) {
+                for (line_num, line) in content.lines().enumerate() {
+                    if line.contains(pattern) {
+                        let relative = path.strip_prefix(base).unwrap_or(path);
+                        matches.push(format!(
+                            "{}:{}: {}",
+                            relative.display(),
+                            line_num + 1,
+                            line.trim()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    
+    search_recursive(&base_dir, &base_dir, pattern, &mut matches);
+    
+    assert_eq!(matches.len(), 3, "Should find 3 matches recursively");
+    assert!(matches.iter().any(|m| m.contains("root.txt")), "Should find in root.txt");
+    assert!(matches.iter().any(|m| m.contains("file1.txt")), "Should find in file1.txt");
+    assert!(matches.iter().any(|m| m.contains("file2.txt")), "Should find in file2.txt");
+    
+    // Cleanup
+    fs::remove_dir_all(&base_dir).expect("Failed to cleanup");
+}
+
+/// Test 15: Search no matches
+#[test]
+fn test_search_no_matches() {
+    let test_file = "test_search_no_match.txt";
+    let content = "Some content\nAnother line\n";
+    
+    let path = create_test_file(test_file, content);
+    
+    // Search for non-existent pattern
+    let pattern = "xyz123";
+    let mut matches = Vec::new();
+    
+    if let Ok(content) = fs::read_to_string(&path) {
+        for (line_num, line) in content.lines().enumerate() {
+            if line.contains(pattern) {
+                matches.push(format!("{}:{}: {}", test_file, line_num + 1, line.trim()));
+            }
+        }
+    }
+    
+    assert!(matches.is_empty(), "Should find no matches");
+    
+    // Cleanup
+    fs::remove_file(&path).expect("Failed to cleanup");
+}
