@@ -7,7 +7,7 @@ edition = "2024"
 anyhow = "1.0.100"
 dotenvy = "0.15.7"
 rig-core = { version = "0.32.0", features = ["rmcp"] }
-rmcp = { version = "0.16", features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "1.4", features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
 rustyline = "17.0.0"
 schemars = "1.0.4"
 serde = { version = "1.0.228", features = ["derive"] }

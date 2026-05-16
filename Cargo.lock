@@ -1339,7 +1339,7 @@ dependencies = [
  "ordered-float",
  "pin-project-lite",
  "reqwest",
- "rmcp",
+ "rmcp 0.16.0",
  "schemars",
  "serde",
  "serde_json",
@@ -1374,12 +1374,35 @@ dependencies = [
  "base64",
  "chrono",
  "futures",
+ "pastey",
+ "pin-project-lite",
+ "rmcp-macros 0.16.0",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-stream",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "rmcp"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f542f74cf247da16f19bbc87e298cd201e912314f4083e88cdd671f44f5fcb53"
+dependencies = [
+ "async-trait",
+ "base64",
+ "chrono",
+ "futures",
  "http",
  "pastey",
  "pin-project-lite",
  "process-wrap",
  "reqwest",
- "rmcp-macros",
+ "rmcp-macros 1.6.0",
  "schemars",
  "serde",
  "serde_json",
@@ -1396,6 +1419,19 @@ name = "rmcp-macros"
 version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "90c23c8f26cae4da838fbc3eadfaecf2d549d97c04b558e7bd90526a9c28b42a"
+dependencies = [
+ "darling",
+ "proc-macro2",
+ "quote",
+ "serde_json",
+ "syn",
+]
+
+[[package]]
+name = "rmcp-macros"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7caa6743cc0888e433105fe1bc551a7f607940b126a37bc97b478e86064627eb"
 dependencies = [
  "darling",
  "proc-macro2",
@@ -1849,7 +1885,7 @@ dependencies = [
  "anyhow",
  "dotenvy",
  "rig-core",
- "rmcp",
+ "rmcp 1.4.0",
  "rustyline",
  "schemars",
  "serde",
