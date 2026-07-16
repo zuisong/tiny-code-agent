@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use dotenvy::dotenv;
 mod cli;
 use rig::{
-    completion::{Message, Prompt},
+    completion::Message,
     prelude::*,
     providers::openai,
 };
@@ -25,7 +25,7 @@ async fn main() -> Result<()> {
 
     let workdir = env::current_dir().context("failed to determine current directory")?;
     let state = build_state(workdir);
-    let client = openai::CompletionsClient::from_env();
+    let client = openai::CompletionsClient::from_env()?;
     let model = env::var("MODEL_NAME").unwrap_or_else(|_| openai::GPT_4O_MINI.to_string());
     let skills = Arc::new(SkillRegistry::load_dir("skills").context("failed to load skills")?);
     let mcp = McpConfig::load_optional("mcp.toml").context("failed to load MCP config")?;
@@ -37,13 +37,13 @@ async fn main() -> Result<()> {
 
     let cli_args: Vec<String> = env::args().skip(1).collect();
     if !cli_args.is_empty() {
-        let mut history = Vec::<Message>::new();
+        let history = Vec::<Message>::new();
         let response = agent
-            .prompt(cli_args.join(" "))
-            .with_history(&mut history)
-            .with_hook(LoggingHook)
+            .runner(cli_args.join(" "))
+            .history(history)
+            .add_hook(LoggingHook)
             .max_turns(DEFAULT_MAX_TURNS)
-            .extended_details()
+            .run()
             .await?;
         println!("{}", response.output.trim());
         return Ok(());

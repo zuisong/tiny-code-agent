@@ -60,11 +60,9 @@ pub async fn build_agent(
         .tool(MoveFileTool::new(state));
 
     for server in &loaded_mcp_servers {
-        let tools = server
-            .client
-            .list_all_tools()
-            .await
-            .with_context(|| format!("failed to refresh tools from MCP server `{}`", server.name))?;
+        let tools = server.client.list_all_tools().await.with_context(|| {
+            format!("failed to refresh tools from MCP server `{}`", server.name)
+        })?;
         builder = builder.rmcp_tools(tools, server.client.peer().to_owned());
     }
 

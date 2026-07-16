@@ -29,12 +29,12 @@ impl Tool for LoadSkillTool {
     type Args = LoadSkillArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Load a skill by name to get its full instructions on demand.".to_string(),
-            parameters: json_schema_for::<LoadSkillArgs>(),
-        }
+    fn description(&self) -> String {
+        "Load a skill by name to get its full instructions on demand.".to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<LoadSkillArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {

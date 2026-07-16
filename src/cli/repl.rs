@@ -3,8 +3,8 @@ use std::env;
 
 use anyhow::{Context, Result};
 use rig::{
-    agent::PromptHook,
-    completion::{Message, Prompt},
+    agent::AgentHook,
+    completion::Message,
 };
 use rustyline::{DefaultEditor, error::ReadlineError};
 use tiny_code_agent::{DEFAULT_MAX_TURNS, mcp::McpConfig, skills::SkillRegistry};
@@ -17,7 +17,7 @@ pub async fn run_repl<M, H>(
 ) -> Result<()>
 where
     M: rig::completion::CompletionModel + rig::wasm_compat::WasmCompatSend + 'static,
-    H: PromptHook<M> + Clone + 'static,
+    H: AgentHook<M> + Clone + 'static,
 {
     let mut history = Vec::<Message>::new();
     let mut enabled_skills = BTreeSet::<String>::new();
@@ -98,11 +98,11 @@ where
         let enriched_prompt = inject_enabled_skills(prompt, &skills, &enabled_skills);
 
         let response = agent
-            .prompt(enriched_prompt)
-            .with_history(&mut history)
-            .with_hook(hook.clone())
+            .runner(enriched_prompt)
+            .history(history.clone())
+            .add_hook(hook.clone())
             .max_turns(DEFAULT_MAX_TURNS)
-            .extended_details()
+            .run()
             .await?;
 
         println!("{}", response.output.trim());

@@ -38,12 +38,13 @@ impl Tool for ListFilesTool {
     type Args = ListFilesArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "List files and directories in the workspace. Can list recursively to explore the project structure.".to_string(),
-            parameters: json_schema_for::<ListFilesArgs>(),
-        }
+    fn description(&self) -> String {
+        "List files and directories in the workspace. Can list recursively to explore the project structure."
+            .to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<ListFilesArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -88,12 +89,13 @@ impl Tool for SearchFilesTool {
     type Args = SearchFilesArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Search for a pattern in files within the workspace. Can search recursively to find all matches.".to_string(),
-            parameters: json_schema_for::<SearchFilesArgs>(),
-        }
+    fn description(&self) -> String {
+        "Search for a pattern in files within the workspace. Can search recursively to find all matches."
+            .to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<SearchFilesArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {

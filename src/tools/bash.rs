@@ -36,12 +36,12 @@ impl Tool for BashTool {
     type Args = BashArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Run a shell command inside the current workspace. Use this to inspect files, run tests, format code, and perform coding work. Destructive or privileged commands are blocked.".to_string(),
-            parameters: json_schema_for::<BashArgs>(),
-        }
+    fn description(&self) -> String {
+        "Run a shell command inside the current workspace. Use this to inspect files, run tests, format code, and perform coding work. Destructive or privileged commands are blocked.".to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<BashArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {

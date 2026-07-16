@@ -40,14 +40,13 @@ impl Tool for ReadFileTool {
     type Args = ReadFileArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description:
-                "Read a file from the workspace. Prefer this over shelling out for file contents."
-                    .to_string(),
-            parameters: json_schema_for::<ReadFileArgs>(),
-        }
+    fn description(&self) -> String {
+        "Read a file from the workspace. Prefer this over shelling out for file contents."
+            .to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<ReadFileArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -86,14 +85,13 @@ impl Tool for WriteFileTool {
     type Args = WriteFileArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description:
-                "Write a full file inside the workspace. Creates parent directories when needed."
-                    .to_string(),
-            parameters: json_schema_for::<WriteFileArgs>(),
-        }
+    fn description(&self) -> String {
+        "Write a full file inside the workspace. Creates parent directories when needed."
+            .to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<WriteFileArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -147,12 +145,12 @@ impl Tool for EditFileTool {
     type Args = EditFileArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Replace an exact occurrence of old_text with new_text in a file. By default replaces the first occurrence, but you can specify which occurrence to replace using the occurrence parameter (1-indexed).".to_string(),
-            parameters: json_schema_for::<EditFileArgs>(),
-        }
+    fn description(&self) -> String {
+        "Replace an exact occurrence of old_text with new_text in a file. By default replaces the first occurrence, but you can specify which occurrence to replace using the occurrence parameter (1-indexed).".to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<EditFileArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -235,12 +233,13 @@ impl Tool for DeleteFileTool {
     type Args = DeleteFileArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Delete a file from the workspace. Use with caution as this operation cannot be undone.".to_string(),
-            parameters: json_schema_for::<DeleteFileArgs>(),
-        }
+    fn description(&self) -> String {
+        "Delete a file from the workspace. Use with caution as this operation cannot be undone."
+            .to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<DeleteFileArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -292,12 +291,13 @@ impl Tool for CreateDirectoryTool {
     type Args = CreateDirectoryArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Create a directory inside the workspace. Can create parent directories recursively.".to_string(),
-            parameters: json_schema_for::<CreateDirectoryArgs>(),
-        }
+    fn description(&self) -> String {
+        "Create a directory inside the workspace. Can create parent directories recursively."
+            .to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<CreateDirectoryArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
@@ -364,12 +364,12 @@ impl Tool for MoveFileTool {
     type Args = MoveFileArgs;
     type Output = String;
 
-    async fn definition(&self, _prompt: String) -> rig::completion::ToolDefinition {
-        rig::completion::ToolDefinition {
-            name: Self::NAME.to_string(),
-            description: "Move or rename a file or directory within the workspace. Will not overwrite an existing destination.".to_string(),
-            parameters: json_schema_for::<MoveFileArgs>(),
-        }
+    fn description(&self) -> String {
+        "Move or rename a file or directory within the workspace. Will not overwrite an existing destination.".to_string()
+    }
+
+    fn parameters(&self) -> serde_json::Value {
+        json_schema_for::<MoveFileArgs>()
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {

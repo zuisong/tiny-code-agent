@@ -123,18 +123,18 @@ impl McpServerConfig {
             .filter(|value| !value.trim().is_empty())
             .with_context(|| format!("MCP server `{name}` is missing `command`"))?;
 
-        let transport = TokioChildProcess::new(
-            tokio::process::Command::new(command).configure(|cmd| {
+        let transport =
+            TokioChildProcess::new(tokio::process::Command::new(command).configure(|cmd| {
                 cmd.current_dir(workdir);
                 cmd.args(&self.args);
                 cmd.envs(&self.env);
-            }),
-        )
-        .with_context(|| format!("failed to spawn MCP server `{name}`"))?;
+            }))
+            .with_context(|| format!("failed to spawn MCP server `{name}`"))?;
 
-        let client = ().serve(transport).await.with_context(|| {
-            format!("failed to initialize stdio MCP server `{name}`")
-        })?;
+        let client = ()
+            .serve(transport)
+            .await
+            .with_context(|| format!("failed to initialize stdio MCP server `{name}`"))?;
         let tool_count = client
             .list_all_tools()
             .await
@@ -156,9 +156,10 @@ impl McpServerConfig {
             .with_context(|| format!("MCP server `{name}` is missing `url`"))?;
 
         let transport = StreamableHttpClientTransport::from_uri(url.to_string());
-        let client = ().serve(transport).await.with_context(|| {
-            format!("failed to initialize streamable HTTP MCP server `{name}`")
-        })?;
+        let client = ()
+            .serve(transport)
+            .await
+            .with_context(|| format!("failed to initialize streamable HTTP MCP server `{name}`"))?;
         let tool_count = client
             .list_all_tools()
             .await
