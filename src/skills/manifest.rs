@@ -235,17 +235,15 @@ fn load_dir_recursive(root_skills_dir: &Path, dir: &Path, registry: &mut SkillRe
     // pi: if dir contains SKILL.md, treat as skill root and do not recurse further
     let skill_md = dir.join("SKILL.md");
     if skill_md.exists() {
-        // Only treat as skill if dir != root_skills_dir or it's a direct SKILL.md skill
-        // For the top-level skills dir itself, SKILL.md would be a single skill at root — but per pi, top-level SKILL.md is not expected;
-        // we still handle it as a skill.
         match SkillManifest::from_path(&skill_md) {
             Ok(m) => {
                 registry.register(m);
                 return Ok(());
             }
             Err(e) => {
-                // pi records diagnostic but continues; we propagate error for now, but could log
-                return Err(e);
+                // pi: record diagnostic and skip, do not abort whole load (fixes global ATSpec uppercase abort)
+                eprintln!("[skills] skip {}: {}", skill_md.display(), e);
+                return Ok(());
             }
         }
     }
