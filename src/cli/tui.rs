@@ -708,6 +708,26 @@ mod tui_slash_tests {
         assert_eq!(menu.prefix, "");
     }
     #[test]
+    fn slash_menu_renders() {
+        use ratatui::backend::TestBackend;
+        use ratatui::Terminal;
+        use tiny_code_agent::config::AgentConfig;
+        let cfg = AgentConfig::default();
+        let skills = SkillRegistry::new();
+        let mut state = TuiState::new(cfg, &skills);
+        state.input = "/".to_string();
+        state.cursor = 1;
+        state.update_slash_menu();
+        assert!(state.slash_menu.is_some(), "menu should be Some for '/'");
+        let backend = TestBackend::new(80, 24);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| ui(f, &state, 1)).unwrap();
+        let buffer = terminal.backend().buffer().clone();
+        let content: String = buffer.content().iter().map(|c| c.symbol()).collect();
+        // Check that dropdown contains help or →
+        assert!(content.contains("help") || content.contains("→"), "rendered buffer should contain slash menu, got: {}", &content[..500.min(content.len())]);
+    }
+    #[test]
     fn apply_noop_returns_false() {
         let cfg = AgentConfig::default();
         let skills = SkillRegistry::new();
