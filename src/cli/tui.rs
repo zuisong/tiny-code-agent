@@ -162,12 +162,67 @@ impl TuiState {
     fn apply_slash_selected(&mut self) -> bool {
         let Some(menu) = self.slash_menu.take() else { return false; };
         let Some(item) = menu.items.get(menu.selected) else { return false; };
+        let old_input = self.input.clone();
+        let old_cursor = self.cursor;
         let (new_line, new_cursor) = apply_slash_completion(&self.input, self.cursor, item, &menu.prefix);
+        if new_line == old_input && new_cursor == old_cursor {
+            self.slash_menu = None;
+            return false;
+        }
         self.input = new_line;
         self.cursor = new_cursor;
         self.update_slash_menu();
         true
     }
+}
+
+
+fn handle_slash_tui(prompt: &str, state: &mut TuiState, skills: &SkillRegistry) -> bool {
+    let p = prompt.trim();
+    if p == "/clear" || p == "clear" {
+        state.rendered_lines.clear();
+        state.messages.clear();
+        state.input.clear();
+        state.cursor = 0;
+        state.slash_menu = None;
+        return true;
+    }
+    if p == "/help" || p == "help" {
+        state.push_assistant("Commands: /clear, /help, /skills list|show|enable|disable, /session info|new|list|load, /mode plan|ask|allow, /config show, /compact, /concurrency, /exit");
+        state.input.clear();
+        state.cursor = 0;
+        state.slash_menu = None;
+        return true;
+    }
+    if p == "/skills list" || p == "/skills" {
+        let mut out = String::new();
+        for s in skills.all() {
+            out.push_str(&format!("  {} - {}\n", s.frontmatter.name, s.frontmatter.description));
+        }
+        if out.is_empty() { out = "No skills loaded. (checked .agents/skills and ~/.agents/skills)".into(); }
+        state.push_assistant(&out);
+        state.input.clear();
+        state.cursor = 0;
+        state.slash_menu = None;
+        return true;
+    }
+    if let Some(name) = p.strip_prefix("/skills show ").map(str::trim) {
+        if let Some(s) = skills.get(name) {
+            state.push_assistant(&format!("Skill: {}\nDescription: {}\n\n{}", s.frontmatter.name, s.frontmatter.description, s.instructions));
+        } else {
+            state.push_assistant(&format!("Unknown skill: {name}"));
+        }
+        state.input.clear(); state.cursor = 0; state.slash_menu = None; return true;
+    }
+    if let Some(name) = p.strip_prefix("/skills enable ").map(str::trim) {
+        state.push_assistant(&format!("Enable skill: {name} (restart to apply)"));
+        state.input.clear(); state.cursor = 0; state.slash_menu = None; return true;
+    }
+    if let Some(name) = p.strip_prefix("/skills disable ").map(str::trim) {
+        state.push_assistant(&format!("Disable skill: {name} (restart to apply)"));
+        state.input.clear(); state.cursor = 0; state.slash_menu = None; return true;
+    }
+    false
 }
 
 fn ui(f: &mut Frame, state: &TuiState, input_cursor_col: u16) {
@@ -363,22 +418,9 @@ where
                                     }
                                 }
 
-                                // handle local slash commands without LLM round-trip (pi slash palette)
-                                if prompt.starts_with('/') {
-                                    match prompt.as_str() {
-                                        "/clear" | "clear" => {
-                                            state.rendered_lines.clear();
-                                            state.messages.clear();
-                                            state.input.clear(); state.cursor = 0;
-                                            continue;
-                                        }
-                                        "/help" | "help" => {
-                                            state.push_assistant("Commands: Enter send, Esc clear, Ctrl-C quit, Ctrl-L clear transcript, PageUp/PageDown scroll. Slash: /clear /help");
-                                            state.input.clear(); state.cursor = 0;
-                                            continue;
-                                        }
-                                        _ => {}
-                                    }
+                                // handle local slash commands without LLM round-trip (pi slash palette) — 1:1 with repl slash dispatch
+                                if handle_slash_tui(&prompt, &mut state, &skills) {
+                                    continue;
                                 }
 
                                 state.push_user(&prompt);
@@ -483,7 +525,7 @@ pub async fn run_tui_pi<M>(
     model: M,
     preamble: String,
     toolset: Arc<rig::tool::ToolSet>,
-    _skills: SkillRegistry,
+    skills: SkillRegistry,
     cfg: AgentConfig,
     initial_input: String,
 ) -> Result<()>
@@ -491,7 +533,7 @@ where
     M: rig::completion::CompletionModel + Clone + Send + Sync + 'static,
     M::Response: Send + Sync,
 {
-    let mut state = TuiState::new(cfg.clone(), &_skills);
+    let mut state = TuiState::new(cfg.clone(), &skills);
     if !initial_input.trim().is_empty() {
         state.input = initial_input;
         state.cursor = state.input.len();
@@ -550,7 +592,7 @@ where
                                         state.push_assistant(&format!("[compacted {tb} tokens]"));
                                     }
                                 }
-                                if matches!(prompt.as_str(), "/clear" | "clear") { state.rendered_lines.clear(); state.messages.clear(); state.input.clear(); state.cursor = 0; continue; }
+                                if handle_slash_tui(&prompt, &mut state, &skills) { continue; }
                                 state.push_user(&prompt);
                                 let _ = session.append_message("user", &prompt);
                                 state.input.clear(); state.cursor = 0;

@@ -37,16 +37,8 @@ async fn main() -> Result<()> {
     };
     let completion_model = client.completion_model(model_name.clone());
 
-    let mut registry = SkillRegistry::new();
-    for p in cfg.skills_search_paths(&workdir) {
-        if p.exists() {
-            if let Ok(loaded) = SkillRegistry::load_dir(&p) {
-                for s in loaded.all() {
-                    registry.register(s.clone());
-                }
-            }
-        }
-    }
+    // pi parity: only project .agents/skills + global ~/.agents/skills (user request) — 1:1 with packages/coding-agent/src/core/skills.ts loadSkills({includeDefaults:true})
+    let registry = SkillRegistry::load_pi(&workdir);
     let skills = Arc::new(registry);
     let policy = Arc::new(PermissionPolicy::from_config(&cfg.permissions));
     let preamble = system_prompt(&state.workdir, &state.shell_name, &skills);
@@ -68,6 +60,12 @@ async fn main() -> Result<()> {
     }
     if !cli_args.is_empty() {
         let prompt = cli_args.join(" ");
+        if prompt.trim_start().starts_with('/') {
+            if let Some(out) = crate::cli::slash::dispatch_slash_cli(&prompt, &skills) {
+                println!("{}", out);
+                return Ok(());
+            }
+        }
         let history = Vec::<Message>::new();
         let out = tiny_code_agent::agent::pi_loop::run_pi_loop(
             completion_model,

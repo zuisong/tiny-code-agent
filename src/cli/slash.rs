@@ -152,6 +152,30 @@ pub fn slash_suggestions(commands: &[SlashCommand], text_before_cursor: &str) ->
     Some((items, text_before_cursor.to_string()))
 }
 
+/// Dispatch slash commands locally for CLI single-shot (like REPL/TUI handle_slash) — returns Some(output) if handled, None to fall through to LLM
+pub fn dispatch_slash_cli(prompt: &str, skills: &tiny_code_agent::skills::SkillRegistry) -> Option<String> {
+    let p = prompt.trim();
+    if p == "/help" || p == "help" {
+        return Some("Available slash commands:\n  /help, /clear, /skills list|show|enable|disable, /session info|new|list|load, /mode, /config show, /compact, /concurrency, /exit".into());
+    }
+    if p == "/skills list" || p == "/skills" {
+        let mut out = String::new();
+        for s in skills.all() {
+            out.push_str(&format!("  {} - {}\n", s.frontmatter.name, s.frontmatter.description));
+        }
+        if out.is_empty() { out = "No skills loaded. (checked .agents/skills and ~/.agents/skills)\n".into(); }
+        return Some(out);
+    }
+    if let Some(name) = p.strip_prefix("/skills show ").map(str::trim) {
+        if let Some(s) = skills.get(name) {
+            return Some(format!("Skill: {}\nDescription: {}\n\n{}", s.frontmatter.name, s.frontmatter.description, s.instructions));
+        } else {
+            return Some(format!("Unknown skill: {name}"));
+        }
+    }
+    None
+}
+
 /// Apply completion like pi's applyCompletion for slash — returns new line + cursor
 pub fn apply_slash_completion(line: &str, cursor: usize, item: &AutocompleteItem, prefix: &str) -> (String, usize) {
     let before = &line[..cursor.saturating_sub(prefix.len())];

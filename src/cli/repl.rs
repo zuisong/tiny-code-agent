@@ -474,6 +474,7 @@ where
         if let Some(m) = prompt.strip_prefix("/mode ").map(str::trim) { if let Ok(mode) = m.parse::<PermissionMode>() { let mut p = (*permission_policy).clone(); p.mode = mode; permission_policy = Arc::new(p); println!("✅ mode → {:?} (affects next turn via pi_loop)", mode); } else { eprintln!("unknown mode {}", m); } continue; }
         if prompt == "/config" || prompt == "/config show" { println!("{}", toml::to_string_pretty(&cfg).unwrap_or_default()); continue; }
         if prompt == "/compact" { if let Some(r) = compact_local(&history, &compaction_policy) { let tb = r.tokens_before; history = build_compacted_history(&r); let _ = session.append_compaction(&r.summary, tb); println!("✅ compacted {} tokens", tb); } else { println!("nothing to compact"); } continue; }
+        if matches!(prompt, "/skills list" | "/skills") { print_skills(&skills); continue; }
         if let Some(name) = prompt.strip_prefix("/skills show ").map(str::trim) { show_skill(&skills, name); continue; }
         if let Some(name) = prompt.strip_prefix("/skills enable ").map(str::trim) { enable_skill(&skills, &mut enabled_skills, name); continue; }
         if let Some(name) = prompt.strip_prefix("/skills disable ").map(str::trim) { disable_skill(&mut enabled_skills, name); continue; }
