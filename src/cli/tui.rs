@@ -40,6 +40,7 @@ use ratatui::{
 };
 use rig::completion::Message;
 
+use crate::cli::slash::{AutocompleteItem, apply_slash_completion, slash_commands, slash_suggestions, SlashCommand};
 use tiny_code_agent::{
     config::AgentConfig,
     context::compaction::{build_compacted_history, compact_local, should_compact, CompactionPolicy},
@@ -47,6 +48,12 @@ use tiny_code_agent::{
     skills::SkillRegistry,
     agent::{hooks::LoggingHook, permissions::PermissionMode},
 };
+
+struct SlashMenu {
+    items: Vec<AutocompleteItem>,
+    selected: usize,
+    prefix: String,
+}
 
 struct TuiState {
     config: AgentConfig,
@@ -61,10 +68,12 @@ struct TuiState {
     status: String,
     mode: PermissionMode,
     concurrency: usize,
+    slash_menu: Option<SlashMenu>,
+    slash_commands: Vec<SlashCommand>,
 }
 
 impl TuiState {
-    fn new(cfg: AgentConfig) -> Self {
+    fn new(cfg: AgentConfig, skills: &SkillRegistry) -> Self {
         let compaction = CompactionPolicy {
             enabled: cfg.compaction.enabled,
             threshold_tokens: cfg.compaction.threshold_tokens,
@@ -72,19 +81,22 @@ impl TuiState {
         };
         let concurrency = cfg.effective_concurrency();
         let mode = cfg.permissions.default_mode.parse().unwrap_or(PermissionMode::Allow);
+        let slash_commands = slash_commands(&skills.all().iter().map(|s| s.frontmatter.name.clone()).collect::<Vec<_>>());
         Self {
             config: cfg,
             session_id: generate_session_id(),
             compaction,
             messages: vec![],
-            rendered_lines: vec!["🤖 Tiny Code Agent — pi-core TUI (ratatui alt-screen)".into(), "Press Enter to send, Esc to clear, Ctrl-C to quit, PageUp/PageDown to scroll".into()],
+            rendered_lines: vec!["🤖 Tiny Code Agent — pi-core TUI (ratatui alt-screen) — type / for commands".into(), "Press Enter to send, / for menu, ↑↓ to navigate, Enter to select, Esc to clear, Ctrl-C to quit".into()],
             input: String::new(),
             cursor: 0,
             scroll: 0,
             busy: false,
-            status: "ready".into(),
+            status: "ready — type / for slash menu".into(),
             mode,
             concurrency,
+            slash_menu: None,
+            slash_commands,
         }
     }
 
@@ -119,8 +131,42 @@ impl TuiState {
     }
 
     fn clamp_scroll(&mut self) {
-        // keep view pinned to bottom unless user scrolled up manually
         self.scroll = 0;
+    }
+
+    fn update_slash_menu(&mut self) {
+        // pi CombinedAutocompleteProvider: textBeforeCursor = line.slice(0,cursor)
+        let before: String = self.input.chars().take(self.cursor).collect();
+        if let Some((items, prefix)) = slash_suggestions(&self.slash_commands, &before) {
+            // keep selection if same prefix, else reset
+            let selected = if self.slash_menu.as_ref().is_some_and(|m| m.prefix == prefix) {
+                self.slash_menu.as_ref().unwrap().selected.min(items.len().saturating_sub(1))
+            } else { 0 };
+            self.slash_menu = Some(SlashMenu { items, selected, prefix });
+        } else {
+            self.slash_menu = None;
+        }
+    }
+
+    fn slash_move(&mut self, delta: i32) {
+        if let Some(menu) = &mut self.slash_menu {
+            let len = menu.items.len() as i32;
+            if len == 0 { return; }
+            let mut idx = menu.selected as i32 + delta;
+            if idx < 0 { idx = len - 1; }
+            if idx >= len { idx = 0; }
+            menu.selected = idx as usize;
+        }
+    }
+
+    fn apply_slash_selected(&mut self) -> bool {
+        let Some(menu) = self.slash_menu.take() else { return false; };
+        let Some(item) = menu.items.get(menu.selected) else { return false; };
+        let (new_line, new_cursor) = apply_slash_completion(&self.input, self.cursor, item, &menu.prefix);
+        self.input = new_line;
+        self.cursor = new_cursor;
+        self.update_slash_menu();
+        true
     }
 }
 
@@ -205,6 +251,34 @@ fn ui(f: &mut Frame, state: &TuiState, input_cursor_col: u16) {
         let cy = chunks[3].y + 1;
         f.set_cursor_position((cx, cy));
     }
+
+    // slash palette — SelectList analog (pi components/select-list.ts)
+    if let Some(menu) = &state.slash_menu {
+        let max_visible = 5usize;
+        let start = menu.selected.saturating_sub(max_visible / 2).min(menu.items.len().saturating_sub(max_visible));
+        let end = (start + max_visible).min(menu.items.len());
+        let height = (end - start) as u16 + 2;
+        let width = chunks[3].width;
+        let x = chunks[3].x;
+        let y = chunks[3].y.saturating_sub(height);
+        let area = Rect { x, y, width, height };
+        let mut lines = vec![];
+        for i in start..end {
+            let it = &menu.items[i];
+            let sel = i == menu.selected;
+            let prefix = if sel { "→ " } else { "  " };
+            let desc = it.description.as_deref().unwrap_or("");
+            let line = if desc.is_empty() { format!("{}{}", prefix, it.label) } else { format!("{}{} — {}", prefix, it.label, desc) };
+            let style = if sel { Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD) } else { Style::default().fg(Color::White) };
+            lines.push(Line::from(Span::styled(line, style)));
+        }
+        if menu.items.len() > max_visible {
+            lines.push(Line::from(Span::styled(format!("  ({}/{})", menu.selected + 1, menu.items.len()), Style::default().fg(Color::DarkGray))));
+        }
+        let block = Block::default().borders(Borders::ALL).title(format!(" /{} — ↑↓ select, Enter apply, Esc cancel ", menu.prefix.trim_start_matches('/')));
+        let para = Paragraph::new(lines).block(block).style(Style::default().bg(Color::Black));
+        f.render_widget(para, area);
+    }
 }
 
 pub async fn run_tui<M>(
@@ -216,7 +290,7 @@ pub async fn run_tui<M>(
 where
     M: rig::completion::CompletionModel + rig::wasm_compat::WasmCompatSend + 'static,
 {
-    let mut state = TuiState::new(cfg);
+    let mut state = TuiState::new(cfg, &skills);
     if !initial_input.trim().is_empty() {
         state.input = initial_input;
         state.cursor = state.input.len();
@@ -350,7 +424,8 @@ where
                                     chars.remove(state.cursor - 1);
                                     state.input = chars.into_iter().collect();
                                     state.cursor -= 1;
-                                }
+                                    state.update_slash_menu();
+                                } else { state.update_slash_menu(); }
                             }
                             (KeyCode::Delete, _) => {
                                 let mut chars: Vec<char> = state.input.chars().collect();
@@ -358,6 +433,7 @@ where
                                     chars.remove(state.cursor);
                                     state.input = chars.into_iter().collect();
                                 }
+                                state.update_slash_menu();
                             }
                             (KeyCode::Left, _) => { if state.cursor > 0 { state.cursor -= 1; } }
                             (KeyCode::Right, _) => { if state.cursor < state.input.chars().count() { state.cursor += 1; } }
@@ -376,6 +452,7 @@ where
                                 chars.insert(state.cursor, c);
                                 state.input = chars.into_iter().collect();
                                 state.cursor += 1;
+                                state.update_slash_menu();
                             }
                             _ => {}
                         }
@@ -413,7 +490,7 @@ where
     M: rig::completion::CompletionModel + Clone + Send + Sync + 'static,
     M::Response: Send + Sync,
 {
-    let mut state = TuiState::new(cfg.clone());
+    let mut state = TuiState::new(cfg.clone(), &_skills);
     if !initial_input.trim().is_empty() {
         state.input = initial_input;
         state.cursor = state.input.len();
@@ -444,6 +521,16 @@ where
                                 state.status = "aborted".into();
                             }
                             continue;
+                        }
+                        // slash palette has priority — like pi SelectList
+                        if state.slash_menu.is_some() {
+                            match k.code {
+                                KeyCode::Up => { state.slash_move(-1); continue; }
+                                KeyCode::Down => { state.slash_move(1); continue; }
+                                KeyCode::Esc => { state.slash_menu = None; continue; }
+                                KeyCode::Enter | KeyCode::Tab => { if state.apply_slash_selected() { continue; } }
+                                _ => {}
+                            }
                         }
                         match (k.code, k.modifiers) {
                             (KeyCode::Char('c'), m) if m.contains(KeyModifiers::CONTROL) => break,
@@ -499,7 +586,8 @@ where
                                     chars.remove(state.cursor - 1);
                                     state.input = chars.into_iter().collect();
                                     state.cursor -= 1;
-                                }
+                                    state.update_slash_menu();
+                                } else { state.update_slash_menu(); }
                             }
                             (KeyCode::Delete, _) => {
                                 let mut chars: Vec<char> = state.input.chars().collect();
@@ -507,6 +595,7 @@ where
                                     chars.remove(state.cursor);
                                     state.input = chars.into_iter().collect();
                                 }
+                                state.update_slash_menu();
                             }
                             (KeyCode::Left, _) => { if state.cursor > 0 { state.cursor -= 1; } }
                             (KeyCode::Right, _) => { if state.cursor < state.input.chars().count() { state.cursor += 1; } }
@@ -521,6 +610,7 @@ where
                                 chars.insert(state.cursor, c);
                                 state.input = chars.into_iter().collect();
                                 state.cursor += 1;
+                                state.update_slash_menu();
                             }
                             _ => {}
                         }

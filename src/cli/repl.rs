@@ -4,8 +4,14 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use rig::{agent::AgentHook, completion::Message};
-use rustyline::{DefaultEditor, error::ReadlineError};
+use rustyline::{error::ReadlineError, Editor};
 use rig::tool::ToolSet;
+use crate::cli::slash::{slash_commands, slash_suggestions};
+use rustyline::completion::{Completer, Pair};
+use rustyline::highlight::Highlighter;
+use rustyline::hint::Hinter;
+use rustyline::validate::Validator;
+use rustyline::Helper;
 use tiny_code_agent::{
     config::AgentConfig,
     context::compaction::{CompactionPolicy, build_compacted_history, compact_local, estimate_tokens, should_compact},
@@ -14,6 +20,26 @@ use tiny_code_agent::{
     agent::permissions::{PermissionMode, PermissionPolicy},
     agent::hooks_ext::PolicyHook,
 };
+
+struct SlashHelper { commands: Vec<crate::cli::slash::SlashCommand> }
+impl Completer for SlashHelper {
+    type Candidate = Pair;
+    fn complete(&self, line: &str, pos: usize, _ctx: &rustyline::Context<'_>) -> rustyline::Result<(usize, Vec<Pair>)> {
+        let before = &line[..pos];
+        let Some((items, prefix)) = slash_suggestions(&self.commands, before) else { return Ok((0, vec![])); };
+        let start = pos.saturating_sub(prefix.len());
+        let pairs = items.into_iter().map(|it| {
+            let display = if let Some(d) = it.description { format!("{} — {}", it.label, d) } else { it.label.clone() };
+            let replacement = if prefix.starts_with('/') && !prefix.contains(' ') { format!("/{} ", it.value) } else { it.value.clone() };
+            Pair { display, replacement }
+        }).collect();
+        Ok((start, pairs))
+    }
+}
+impl Hinter for SlashHelper { type Hint = String; }
+impl Highlighter for SlashHelper {}
+impl Validator for SlashHelper {}
+impl Helper for SlashHelper {}
 
 #[allow(dead_code)]
 pub async fn run_repl<M, H>(
@@ -69,7 +95,9 @@ where
     let mut concurrency = cfg.effective_concurrency();
 
     let mut enabled_skills = BTreeSet::<String>::new();
-    let mut editor = DefaultEditor::new().context("failed to initialize line editor")?;
+    let helper = SlashHelper { commands: slash_commands(&skills.all().iter().map(|s| s.frontmatter.name.clone()).collect::<Vec<_>>()) };
+    let mut editor: Editor<SlashHelper, _> = Editor::new().context("failed to initialize line editor")?;
+    editor.set_helper(Some(helper));
     let history_path = workdir.join(".tiny-code-agent-history");
 
     if history_path.exists() {
@@ -97,30 +125,30 @@ where
             continue;
         }
 
-        if matches!(prompt, ".exit" | "exit" | "quit" | "q") {
+        if matches!(prompt, "/exit" | "exit" | "quit" | "q") {
             println!("👋 Goodbye!");
             break;
         }
 
-        if matches!(prompt, ".help" | "help") {
+        if matches!(prompt, "/help" | "help") {
             print_help();
             continue;
         }
 
-        if matches!(prompt, ".skills list" | ".skills") {
+        if matches!(prompt, "/skills list" | "/skills") {
             print_skills(&skills);
             continue;
         }
 
 
 
-        if prompt == ".session info" || prompt == ".session" {
+        if prompt == "/session info" || prompt == "/session" {
             println!("session: {} ({} entries) → {}", session_id, session.len().unwrap_or(0), session_path.display());
             println!("history: {} messages (~{} tokens)", history.len(), estimate_tokens(&history));
             continue;
         }
 
-        if prompt == ".session new" {
+        if prompt == "/session new" {
             let new_id = generate_session_id();
             let new_path = session_path_for(&new_id);
             match SessionManager::with_jsonl("main", &new_path) {
@@ -134,7 +162,7 @@ where
             continue;
         }
 
-        if prompt == ".session list" {
+        if prompt == "/session list" {
             let dir = tiny_code_agent::session::manager::default_session_dir();
             println!("sessions in {}:", dir.display());
             if let Ok(entries) = std::fs::read_dir(&dir) {
@@ -147,7 +175,7 @@ where
             continue;
         }
 
-        if let Some(id) = prompt.strip_prefix(".session load ").map(str::trim) {
+        if let Some(id) = prompt.strip_prefix("/session load ").map(str::trim) {
             let path = session_path_for(id);
             if !path.exists() {
                 eprintln!("session {id} not found at {}", path.display());
@@ -169,7 +197,7 @@ where
             continue;
         }
 
-        if prompt == ".compact" {
+        if prompt == "/compact" {
             if let Some(result) = compact_local(&history, &compaction_policy) {
                 let tokens_before = result.tokens_before;
                 history = build_compacted_history(&result);
@@ -181,7 +209,7 @@ where
             continue;
         }
 
-        if let Some(mode_str) = prompt.strip_prefix(".mode ").map(str::trim) {
+        if let Some(mode_str) = prompt.strip_prefix("/mode ").map(str::trim) {
             match mode_str.parse::<PermissionMode>() {
                 Ok(mode) => {
                     let mut pol = (*permission_policy).clone();
@@ -194,22 +222,22 @@ where
             continue;
         }
 
-        if prompt == ".mode" {
+        if prompt == "/mode" {
             println!("current mode: {:?}", permission_policy.mode);
             continue;
         }
 
-        if prompt == ".config" || prompt == ".config show" {
+        if prompt == "/config" || prompt == "/config show" {
             println!("{}", toml::to_string_pretty(&cfg).unwrap_or_else(|_| "(failed to serialize)".into()));
             continue;
         }
 
-        if prompt == ".concurrency" {
+        if prompt == "/concurrency" {
             println!("concurrency: {} ({})", concurrency, if concurrency == 1 { "sequential" } else { "parallel" });
             continue;
         }
 
-        if let Some(v) = prompt.strip_prefix(".concurrency ").map(str::trim) {
+        if let Some(v) = prompt.strip_prefix("/concurrency ").map(str::trim) {
             if let Ok(n) = v.parse::<usize>() {
                 concurrency = n.max(1);
                 println!("✅ concurrency → {} ({})", concurrency, if concurrency == 1 { "sequential" } else { "parallel" });
@@ -219,22 +247,22 @@ where
             continue;
         }
 
-        if let Some(name) = prompt.strip_prefix(".skills show ").map(str::trim) {
+        if let Some(name) = prompt.strip_prefix("/skills show ").map(str::trim) {
             show_skill(&skills, name);
             continue;
         }
 
-        if let Some(name) = prompt.strip_prefix(".skills enable ").map(str::trim) {
+        if let Some(name) = prompt.strip_prefix("/skills enable ").map(str::trim) {
             enable_skill(&skills, &mut enabled_skills, name);
             continue;
         }
 
-        if let Some(name) = prompt.strip_prefix(".skills disable ").map(str::trim) {
+        if let Some(name) = prompt.strip_prefix("/skills disable ").map(str::trim) {
             disable_skill(&mut enabled_skills, name);
             continue;
         }
 
-        if matches!(prompt, ".clear" | "clear") {
+        if matches!(prompt, "/clear" | "clear") {
             history.clear();
             println!("✅ Conversation history cleared");
             continue;
@@ -305,33 +333,33 @@ fn print_banner(cfg: &AgentConfig, session_id: &str, policy: &PermissionPolicy) 
     println!(" session: {session_id}  compaction: {} (threshold {} tokens)",
         if cfg.compaction.enabled { "on" } else { "off" }, cfg.compaction.threshold_tokens);
     println!("Available commands:");
-    println!("  .help              - Show help");
-    println!("  .skills            - List skills");
-    println!("  .skills show|enable|disable <name>");
-    println!("  .session info|new|list|load <id> - Session persistence (pi harness)");
-    println!("  .compact           - Manual compaction");
-    println!("  .mode [plan|ask|allow] - Permission mode");
-    println!("  .config show       - Show layered config");
-    println!("  .clear / .exit");
+    println!("  /help              - Show help");
+    println!("  /skills            - List skills");
+    println!("  /skills show|enable|disable <name>");
+    println!("  /session info|new|list|load <id> - Session persistence (pi harness)");
+    println!("  /compact           - Manual compaction");
+    println!("  /mode [plan|ask|allow] - Permission mode");
+    println!("  /config show       - Show layered config");
+    println!("  /clear / /exit");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
 }
 
 fn print_help() {
     println!("📖 Available Commands:");
-    println!("  .help    - Show this help message");
-    println!("  .skills  - List loaded skills");
-    println!("  .skills show <name>     - Show a skill");
-    println!("  .skills enable <name>   - Enable a skill for future prompts");
-    println!("  .skills disable <name>  - Disable an enabled skill");
-    println!("  .session info           - Show current session");
-    println!("  .session new            - Start a new persisted session");
-    println!("  .session list           - List persisted sessions");
-    println!("  .session load <id>      - Resume a session");
-    println!("  .compact                - Manually compact history");
-    println!("  .mode [plan|ask|allow]  - Switch permission mode");
-    println!("  .config show            - Show resolved config");
-    println!("  .clear   - Clear conversation history");
-    println!("  .exit    - Exit the agent");
+    println!("  /help    - Show this help message");
+    println!("  /skills  - List loaded skills");
+    println!("  /skills show <name>     - Show a skill");
+    println!("  /skills enable <name>   - Enable a skill for future prompts");
+    println!("  /skills disable <name>  - Disable an enabled skill");
+    println!("  /session info           - Show current session");
+    println!("  /session new            - Start a new persisted session");
+    println!("  /session list           - List persisted sessions");
+    println!("  /session load <id>      - Resume a session");
+    println!("  /compact                - Manually compact history");
+    println!("  /mode [plan|ask|allow]  - Switch permission mode");
+    println!("  /config show            - Show resolved config");
+    println!("  /clear   - Clear conversation history");
+    println!("  /exit    - Exit the agent");
     println!("\n🛠️  Available Tools:");
     println!("  bash             - Run shell commands");
     println!("  read_file        - Read file contents");
@@ -423,7 +451,9 @@ where
     let compaction_policy = CompactionPolicy { enabled: cfg.compaction.enabled, threshold_tokens: cfg.compaction.threshold_tokens, retain_tail: cfg.compaction.retain_tail };
     let mut permission_policy = Arc::new(PermissionPolicy::from_config(&cfg.permissions));
     let mut enabled_skills = BTreeSet::<String>::new();
-    let mut editor = DefaultEditor::new().context("failed to initialize line editor")?;
+    let helper = SlashHelper { commands: slash_commands(&skills.all().iter().map(|s| s.frontmatter.name.clone()).collect::<Vec<_>>()) };
+    let mut editor: Editor<SlashHelper, _> = Editor::new().context("failed to initialize line editor")?;
+    editor.set_helper(Some(helper));
     let history_path = workdir.join(".tiny-code-agent-history");
     if history_path.exists() { let _ = editor.load_history(&history_path); }
     print_banner(&cfg, &session_id, &permission_policy);
@@ -435,19 +465,19 @@ where
         };
         let prompt = input.trim();
         if prompt.is_empty() { continue; }
-        if matches!(prompt, ".exit" | "exit" | "quit" | "q") { println!("👋 Goodbye!"); break; }
-        if matches!(prompt, ".help" | "help") { print_help(); continue; }
-        if prompt == ".session info" || prompt == ".session" { println!("session: {} ({} entries) → {}", session_id, session.len().unwrap_or(0), session_path.display()); println!("history: {} messages (~{} tokens)", history.len(), estimate_tokens(&history)); continue; }
-        if prompt == ".concurrency" { println!("concurrency: {} ({})", cfg.effective_concurrency(), if cfg.effective_concurrency()==1 {"sequential"} else {"parallel"}); continue; }
-        if let Some(v) = prompt.strip_prefix(".concurrency ").map(str::trim) { if let Ok(n) = v.parse::<usize>() { println!("(restart to apply) would set concurrency -> {}", n.max(1)); } continue; }
-        if prompt == ".mode" { println!("current mode: {:?}", permission_policy.mode); continue; }
-        if let Some(m) = prompt.strip_prefix(".mode ").map(str::trim) { if let Ok(mode) = m.parse::<PermissionMode>() { let mut p = (*permission_policy).clone(); p.mode = mode; permission_policy = Arc::new(p); println!("✅ mode → {:?} (affects next turn via pi_loop)", mode); } else { eprintln!("unknown mode {}", m); } continue; }
-        if prompt == ".config" || prompt == ".config show" { println!("{}", toml::to_string_pretty(&cfg).unwrap_or_default()); continue; }
-        if prompt == ".compact" { if let Some(r) = compact_local(&history, &compaction_policy) { let tb = r.tokens_before; history = build_compacted_history(&r); let _ = session.append_compaction(&r.summary, tb); println!("✅ compacted {} tokens", tb); } else { println!("nothing to compact"); } continue; }
-        if let Some(name) = prompt.strip_prefix(".skills show ").map(str::trim) { show_skill(&skills, name); continue; }
-        if let Some(name) = prompt.strip_prefix(".skills enable ").map(str::trim) { enable_skill(&skills, &mut enabled_skills, name); continue; }
-        if let Some(name) = prompt.strip_prefix(".skills disable ").map(str::trim) { disable_skill(&mut enabled_skills, name); continue; }
-        if matches!(prompt, ".clear" | "clear") { history.clear(); println!("✅ cleared"); continue; }
+        if matches!(prompt, "/exit" | "exit" | "quit" | "q") { println!("👋 Goodbye!"); break; }
+        if matches!(prompt, "/help" | "help") { print_help(); continue; }
+        if prompt == "/session info" || prompt == "/session" { println!("session: {} ({} entries) → {}", session_id, session.len().unwrap_or(0), session_path.display()); println!("history: {} messages (~{} tokens)", history.len(), estimate_tokens(&history)); continue; }
+        if prompt == "/concurrency" { println!("concurrency: {} ({})", cfg.effective_concurrency(), if cfg.effective_concurrency()==1 {"sequential"} else {"parallel"}); continue; }
+        if let Some(v) = prompt.strip_prefix("/concurrency ").map(str::trim) { if let Ok(n) = v.parse::<usize>() { println!("(restart to apply) would set concurrency -> {}", n.max(1)); } continue; }
+        if prompt == "/mode" { println!("current mode: {:?}", permission_policy.mode); continue; }
+        if let Some(m) = prompt.strip_prefix("/mode ").map(str::trim) { if let Ok(mode) = m.parse::<PermissionMode>() { let mut p = (*permission_policy).clone(); p.mode = mode; permission_policy = Arc::new(p); println!("✅ mode → {:?} (affects next turn via pi_loop)", mode); } else { eprintln!("unknown mode {}", m); } continue; }
+        if prompt == "/config" || prompt == "/config show" { println!("{}", toml::to_string_pretty(&cfg).unwrap_or_default()); continue; }
+        if prompt == "/compact" { if let Some(r) = compact_local(&history, &compaction_policy) { let tb = r.tokens_before; history = build_compacted_history(&r); let _ = session.append_compaction(&r.summary, tb); println!("✅ compacted {} tokens", tb); } else { println!("nothing to compact"); } continue; }
+        if let Some(name) = prompt.strip_prefix("/skills show ").map(str::trim) { show_skill(&skills, name); continue; }
+        if let Some(name) = prompt.strip_prefix("/skills enable ").map(str::trim) { enable_skill(&skills, &mut enabled_skills, name); continue; }
+        if let Some(name) = prompt.strip_prefix("/skills disable ").map(str::trim) { disable_skill(&mut enabled_skills, name); continue; }
+        if matches!(prompt, "/clear" | "clear") { history.clear(); println!("✅ cleared"); continue; }
         let _ = editor.add_history_entry(prompt);
         let _ = editor.save_history(&history_path);
         if should_compact(&compaction_policy, &history) { if let Some(r) = compact_local(&history, &compaction_policy) { let tb = r.tokens_before; eprintln!("🗜️ auto-compacting {} tokens", tb); history = build_compacted_history(&r); let _ = session.append_compaction(&r.summary, tb); } }
