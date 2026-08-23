@@ -15,6 +15,12 @@ pub struct AgentConfig {
     pub providers: ProviderConfig,
     #[serde(default)]
     pub skills_dirs: Vec<String>,
+    /// pi `toolExecution` — "sequential" | "parallel" (default parallel)
+    #[serde(default)]
+    pub tool_execution: String,
+    /// Direct rig concurrency override (0/1 = sequential). If set, wins over tool_execution.
+    #[serde(default)]
+    pub tool_concurrency: Option<usize>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -65,6 +71,21 @@ impl Default for AgentConfig {
             permissions: PermissionConfig::default(),
             providers: ProviderConfig::default(),
             skills_dirs: vec!["skills".to_string()],
+            tool_execution: "parallel".to_string(),
+            tool_concurrency: None,
+        }
+    }
+}
+
+impl AgentConfig {
+    /// Effective rig `tool_concurrency` (mirrors pi default: parallel => 4, sequential => 1)
+    pub fn effective_concurrency(&self) -> usize {
+        if let Some(c) = self.tool_concurrency {
+            return c.max(1);
+        }
+        match self.tool_execution.to_lowercase().as_str() {
+            "sequential" | "seq" => 1,
+            _ => 4,
         }
     }
 }
@@ -136,6 +157,7 @@ impl AgentConfig {
         Ok(cfg)
     }
 
+    #[allow(dead_code)]
     fn merge(self, other: Self) -> Self {
         // Simple: non-default values from other override self.
         // For strings, empty means "not set"; for numbers, 0 means not set.
@@ -161,6 +183,12 @@ impl AgentConfig {
         if other.providers != ProviderConfig::default() {
             out.providers = other.providers;
         }
+        if !other.tool_execution.is_empty() {
+            out.tool_execution = other.tool_execution;
+        }
+        if other.tool_concurrency.is_some() {
+            out.tool_concurrency = other.tool_concurrency;
+        }
         out
     }
 
@@ -183,6 +211,16 @@ impl AgentConfig {
         if let Ok(v) = std::env::var("OPENAI_BASE_URL") {
             if !v.is_empty() {
                 self.providers.openai.base_url = Some(v);
+            }
+        }
+        if let Ok(v) = std::env::var("TOOL_EXECUTION") {
+            if !v.is_empty() {
+                self.tool_execution = v;
+            }
+        }
+        if let Ok(v) = std::env::var("TOOL_CONCURRENCY") {
+            if let Ok(n) = v.parse::<usize>() {
+                self.tool_concurrency = Some(n);
             }
         }
     }

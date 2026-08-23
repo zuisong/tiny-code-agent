@@ -5,18 +5,17 @@ use anyhow::{Context, Result};
 use dotenvy::dotenv;
 mod cli;
 use rig::{
-    client::ProviderClient,
+    client::{CompletionClient, ProviderClient},
     completion::Message,
-    prelude::*,
     providers::openai,
 };
 use tiny_code_agent::{
     agent::{
-        builder::{build_agent, build_state_with_config},
-        hooks::LoggingHook,
+        builder::{build_state_with_config, build_toolset, system_prompt},
+        permissions::PermissionPolicy,
     },
     config::AgentConfig,
-    mcp::McpConfig,
+    mcp::{McpConfig, load_enabled_servers},
     skills::SkillRegistry,
 };
 
@@ -28,18 +27,17 @@ async fn main() -> Result<()> {
     let cfg = AgentConfig::load_layered(&workdir).unwrap_or_default();
     let state = build_state_with_config(workdir.clone(), &cfg);
 
-    // pi-like: provider abstraction — openai-compatible, base_url from layered config takes precedence via env
     if let Some(base_url) = cfg.providers.openai.base_url.clone() {
         unsafe { env::set_var("OPENAI_BASE_URL", base_url) };
     }
     let client = openai::CompletionsClient::from_env()?;
-    let model = if cfg.model != "gpt-4o-mini" {
+    let model_name = if cfg.model != "gpt-4o-mini" {
         cfg.model.clone()
     } else {
         env::var("MODEL_NAME").unwrap_or_else(|_| openai::GPT_4O_MINI.to_string())
     };
+    let completion_model = client.completion_model(model_name.clone());
 
-    // pi-like: multi-layer skill discovery (project + global)
     let mut registry = SkillRegistry::new();
     for p in cfg.skills_search_paths(&workdir) {
         if p.exists() {
@@ -52,25 +50,53 @@ async fn main() -> Result<()> {
     }
     let skills = Arc::new(registry);
     let mcp = McpConfig::load_optional("mcp.toml").context("failed to load MCP config")?;
-    let built = build_agent(client, model, state, Arc::clone(&skills), mcp.clone())
-        .await
-        .context("failed to build agent")?;
-    let agent = built.agent;
-    let _mcp_servers = built.mcp_servers;
+    let policy = Arc::new(PermissionPolicy::from_config(&cfg.permissions));
+    let preamble = system_prompt(&state.workdir, &state.shell_name, &skills);
+    let toolset = Arc::new(build_toolset(Arc::clone(&state), Arc::clone(&skills), Some(Arc::clone(&policy))));
+    let mcp_servers = Arc::new(load_enabled_servers(&mcp, &workdir).await.context("failed to connect MCP")?);
 
     let cli_args: Vec<String> = env::args().skip(1).collect();
+    // --tui flag launches alt-screen layout (pi packages/tui) — rig only for API, loop is pi_loop
+    if cli_args.first().is_some_and(|a| a == "--tui" || a == "tui") {
+        let tui_args = cli_args.into_iter().skip(1).collect::<Vec<_>>().join(" ");
+        return crate::cli::tui::run_tui_pi(
+            completion_model,
+            preamble,
+            toolset,
+            mcp_servers,
+            (*skills).clone(),
+            cfg,
+            tui_args,
+        )
+        .await;
+    }
     if !cli_args.is_empty() {
+        let prompt = cli_args.join(" ");
         let history = Vec::<Message>::new();
-        let response = agent
-            .runner(cli_args.join(" "))
-            .history(history)
-            .add_hook(LoggingHook)
-            .max_turns(cfg.max_turns)
-            .run()
-            .await?;
-        println!("{}", response.output.trim());
+        let out = tiny_code_agent::agent::pi_loop::run_pi_loop(
+            completion_model,
+            &preamble,
+            history,
+            &prompt,
+            toolset,
+            mcp_servers,
+            cfg.max_turns,
+            cfg.effective_concurrency(),
+            policy,
+        )
+        .await?;
+        println!("{}", out.text.trim());
         return Ok(());
     }
 
-    cli::repl::run_repl_enhanced(agent, (*skills).clone(), mcp, cfg, LoggingHook).await
+    cli::repl::run_repl_pi(
+        completion_model,
+        preamble,
+        toolset,
+        mcp_servers,
+        (*skills).clone(),
+        mcp,
+        cfg,
+    )
+    .await
 }

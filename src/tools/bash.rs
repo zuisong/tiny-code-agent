@@ -7,17 +7,26 @@ use std::sync::Arc;
 use schemars::JsonSchema;
 use tokio::process::Command;
 
-use crate::{AgentError, AgentState, json_schema_for, truncate_chars};
+use crate::{
+    agent::{confirm::confirm_blocking, permissions::{PermissionPolicy, ToolPermission}},
+    AgentError, AgentState, json_schema_for, truncate_chars,
+};
 
 #[derive(Clone)]
 pub struct BashTool {
     state: Arc<AgentState>,
+    policy: Option<Arc<PermissionPolicy>>,
 }
 
 impl BashTool {
-    /// Create a new BashTool
+    /// Create a new BashTool (policy-less — sequential default like pi fallback)
     pub fn new(state: Arc<AgentState>) -> Self {
-        Self { state }
+        Self { state, policy: None }
+    }
+
+    /// Create with permission policy — enables dialoguer confirm for Ask mode (pi plan/ask)
+    pub fn with_policy(state: Arc<AgentState>, policy: Arc<PermissionPolicy>) -> Self {
+        Self { state, policy: Some(policy) }
     }
 }
 
@@ -45,6 +54,24 @@ impl Tool for BashTool {
     }
 
     async fn call(&self, args: Self::Args) -> Result<Self::Output, Self::Error> {
+        // pi beforeToolCall: permission check + dialoguer confirm for Ask
+        if let Some(policy) = &self.policy {
+            match policy.check_command(&args.command) {
+                ToolPermission::Denied(reason) => {
+                    return Err(AgentError::Message(format!("Blocked by policy: {reason}")));
+                }
+                ToolPermission::Ask(reason) => {
+                    let prompt = format!("bash `{}` — {reason} — allow?", args.command);
+                    let allow = tokio::task::spawn_blocking(move || confirm_blocking(&prompt))
+                        .await
+                        .unwrap_or(false);
+                    if !allow {
+                        return Err(AgentError::Message(format!("Denied by user: {}", args.command)));
+                    }
+                }
+                ToolPermission::Allowed => {}
+            }
+        }
         run_bash(self.state.as_ref(), &args.command).await
     }
 }

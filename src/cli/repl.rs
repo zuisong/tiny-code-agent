@@ -5,6 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use rig::{agent::AgentHook, completion::Message};
 use rustyline::{DefaultEditor, error::ReadlineError};
+use rig::tool::ToolSet;
 use tiny_code_agent::{
     config::AgentConfig,
     context::compaction::{CompactionPolicy, build_compacted_history, compact_local, estimate_tokens, should_compact},
@@ -68,6 +69,8 @@ where
     // --- pi-like: permission policy harness (ask/plan/allow) ---
     let mut permission_policy = Arc::new(PermissionPolicy::from_config(&cfg.permissions));
     let max_turns = cfg.max_turns;
+    // pi `toolExecution` parallel default → rig `tool_concurrency` (4)
+    let mut concurrency = cfg.effective_concurrency();
 
     let mut enabled_skills = BTreeSet::<String>::new();
     let mut editor = DefaultEditor::new().context("failed to initialize line editor")?;
@@ -208,6 +211,21 @@ where
             continue;
         }
 
+        if prompt == ".concurrency" {
+            println!("concurrency: {} ({})", concurrency, if concurrency == 1 { "sequential" } else { "parallel" });
+            continue;
+        }
+
+        if let Some(v) = prompt.strip_prefix(".concurrency ").map(str::trim) {
+            if let Ok(n) = v.parse::<usize>() {
+                concurrency = n.max(1);
+                println!("✅ concurrency → {} ({})", concurrency, if concurrency == 1 { "sequential" } else { "parallel" });
+            } else {
+                eprintln!("usage: .concurrency <1|4>  (1=sequential, >1=parallel)");
+            }
+            continue;
+        }
+
         if let Some(name) = prompt.strip_prefix(".skills show ").map(str::trim) {
             show_skill(&skills, name);
             continue;
@@ -257,6 +275,7 @@ where
                 .history(history.clone())
                 .add_hook(policy_hook)
                 .max_turns(max_turns)
+                .tool_concurrency(concurrency)
                 .run()
                 .await?
         } else {
@@ -265,6 +284,7 @@ where
                 .history(history.clone())
                 .add_hook(base_hook.clone())
                 .max_turns(max_turns)
+                .tool_concurrency(concurrency)
                 .run()
                 .await?
         };
@@ -288,7 +308,7 @@ where
 fn print_banner(cfg: &AgentConfig, session_id: &str, policy: &PermissionPolicy) {
     println!("🤖 Tiny Code Agent — pi-core edition");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-    println!(" model: {}  max_turns: {}  mode: {:?}", cfg.model, cfg.max_turns, policy.mode);
+    println!(" model: {}  max_turns: {}  mode: {:?}  concurrency: {} ({})", cfg.model, cfg.max_turns, policy.mode, cfg.effective_concurrency(), if cfg.effective_concurrency()==1 { "sequential" } else { "parallel" });
     println!(" session: {session_id}  compaction: {} (threshold {} tokens)",
         if cfg.compaction.enabled { "on" } else { "off" }, cfg.compaction.threshold_tokens);
     println!("Available commands:");
@@ -422,6 +442,76 @@ fn disable_skill(enabled_skills: &mut BTreeSet<String>, name: &str) {
     } else {
         println!("Skill was not enabled: {name}");
     }
+}
+
+/// pi-style REPL — direct pi_loop (rig only for API), 1:1 with pi's agent loop.
+/// Mirrors run_repl_enhanced but replaces `agent.runner(...).tool_concurrency(c).run()`
+/// with `pi_loop::run_pi_loop` so rig is only the provider.
+pub async fn run_repl_pi<M>(
+    model: M,
+    preamble: String,
+    toolset: Arc<ToolSet>,
+    mcp_servers: Arc<Vec<tiny_code_agent::mcp::LoadedMcpServer>>,
+    skills: SkillRegistry,
+    _mcp: McpConfig,
+    cfg: AgentConfig,
+) -> Result<()>
+where
+    M: rig::completion::CompletionModel + Clone + Send + Sync + 'static,
+    M::Response: Send + Sync,
+{
+    let workdir = env::current_dir().context("failed to determine current directory")?;
+    let mut history: Vec<Message> = vec![];
+    let session_id = generate_session_id();
+    let session_path = session_path_for(&session_id);
+    let mut session = SessionManager::with_jsonl("main", &session_path).unwrap_or_else(|_| {
+        let store: Arc<dyn tiny_code_agent::session::SessionStore> = Arc::new(tiny_code_agent::session::MemoryStore::new());
+        SessionManager::new("main", store)
+    });
+    eprintln!("📝 session {} → {}", session_id, session_path.display());
+    let compaction_policy = CompactionPolicy { enabled: cfg.compaction.enabled, threshold_tokens: cfg.compaction.threshold_tokens, retain_tail: cfg.compaction.retain_tail };
+    let mut permission_policy = Arc::new(PermissionPolicy::from_config(&cfg.permissions));
+    let mut enabled_skills = BTreeSet::<String>::new();
+    let mut editor = DefaultEditor::new().context("failed to initialize line editor")?;
+    let history_path = workdir.join(".tiny-code-agent-history");
+    if history_path.exists() { let _ = editor.load_history(&history_path); }
+    print_banner(&cfg, &session_id, &permission_policy);
+    loop {
+        let input = match editor.readline("agent> ") {
+            Ok(l) => l, Err(ReadlineError::Interrupted) => { eprintln!("^C"); continue; }
+            Err(ReadlineError::Eof) => { println!("\n👋 Goodbye!"); break; }
+            Err(e) => return Err(e).context("failed to read input"),
+        };
+        let prompt = input.trim();
+        if prompt.is_empty() { continue; }
+        if matches!(prompt, ".exit" | "exit" | "quit" | "q") { println!("👋 Goodbye!"); break; }
+        if matches!(prompt, ".help" | "help") { print_help(); continue; }
+        if prompt == ".session info" || prompt == ".session" { println!("session: {} ({} entries) → {}", session_id, session.len().unwrap_or(0), session_path.display()); println!("history: {} messages (~{} tokens)", history.len(), estimate_tokens(&history)); continue; }
+        if prompt == ".concurrency" { println!("concurrency: {} ({})", cfg.effective_concurrency(), if cfg.effective_concurrency()==1 {"sequential"} else {"parallel"}); continue; }
+        if let Some(v) = prompt.strip_prefix(".concurrency ").map(str::trim) { if let Ok(n) = v.parse::<usize>() { println!("(restart to apply) would set concurrency -> {}", n.max(1)); } continue; }
+        if prompt == ".mode" { println!("current mode: {:?}", permission_policy.mode); continue; }
+        if let Some(m) = prompt.strip_prefix(".mode ").map(str::trim) { if let Ok(mode) = m.parse::<PermissionMode>() { let mut p = (*permission_policy).clone(); p.mode = mode; permission_policy = Arc::new(p); println!("✅ mode → {:?} (affects next turn via pi_loop)", mode); } else { eprintln!("unknown mode {}", m); } continue; }
+        if prompt == ".config" || prompt == ".config show" { println!("{}", toml::to_string_pretty(&cfg).unwrap_or_default()); continue; }
+        if prompt == ".compact" { if let Some(r) = compact_local(&history, &compaction_policy) { let tb = r.tokens_before; history = build_compacted_history(&r); let _ = session.append_compaction(&r.summary, tb); println!("✅ compacted {} tokens", tb); } else { println!("nothing to compact"); } continue; }
+        if let Some(name) = prompt.strip_prefix(".skills show ").map(str::trim) { show_skill(&skills, name); continue; }
+        if let Some(name) = prompt.strip_prefix(".skills enable ").map(str::trim) { enable_skill(&skills, &mut enabled_skills, name); continue; }
+        if let Some(name) = prompt.strip_prefix(".skills disable ").map(str::trim) { disable_skill(&mut enabled_skills, name); continue; }
+        if matches!(prompt, ".clear" | "clear") { history.clear(); println!("✅ cleared"); continue; }
+        let _ = editor.add_history_entry(prompt);
+        let _ = editor.save_history(&history_path);
+        if should_compact(&compaction_policy, &history) { if let Some(r) = compact_local(&history, &compaction_policy) { let tb = r.tokens_before; eprintln!("🗜️ auto-compacting {} tokens", tb); history = build_compacted_history(&r); let _ = session.append_compaction(&r.summary, tb); } }
+        let enriched = inject_enabled_skills(prompt, &skills, &enabled_skills);
+        let _ = session.append_message("user", &enriched);
+        // pi runLoop directly — rig only for completion API
+        let out = tiny_code_agent::agent::pi_loop::run_pi_loop(
+            model.clone(), &preamble, history.clone(), &enriched, Arc::clone(&toolset), Arc::clone(&mcp_servers), cfg.max_turns, cfg.effective_concurrency(), Arc::clone(&permission_policy)
+        ).await?;
+        println!("{}", out.text.trim());
+        eprintln!("📊 Usage: input={} output={} total={}  history {}msgs", out.usage.input_tokens, out.usage.output_tokens, out.usage.total_tokens, out.history.len());
+        let _ = session.append_message("assistant", &out.text);
+        history = out.history;
+    }
+    Ok(())
 }
 
 fn inject_enabled_skills(
