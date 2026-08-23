@@ -48,10 +48,6 @@ pub fn resolve_tool_path(state: &AgentState, input: &str) -> Result<PathBuf, Age
             } else {
                 // relative: join workdir and normalize without canonicalizing file
                 let joined = state.workdir.join(&normalized);
-                // Validate no traversal via components check (safe_path does, but we bypass)
-                // Re-use safe_path logic for relative without requiring existence:
-                // Check for `..` components
-                let mut result = PathBuf::new();
                 for comp in Path::new(&normalized).components() {
                     match comp {
                         std::path::Component::ParentDir => {

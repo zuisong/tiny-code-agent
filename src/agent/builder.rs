@@ -7,8 +7,9 @@ use crate::{
     config::AgentConfig,
     skills::SkillRegistry,
     tools::{
-        BashTool, CreateDirectoryTool, DeleteFileTool, EditFileTool, ListFilesTool, LoadSkillTool,
-        MoveFileTool, ReadFileTool, SearchFilesTool, WriteFileTool,
+        BashTool, CreateDirectoryTool, DeleteFileTool, EditFileAliasTool, EditFileTool, ListFilesTool,
+        LoadSkillTool, MoveFileTool, ReadFileAliasTool, ReadFileTool, SearchFilesTool, WriteFileAliasTool,
+        WriteFileTool,
     },
 };
 
@@ -40,9 +41,13 @@ pub fn build_toolset(
     };
     let mut set = ToolSet::default();
     set.add_tool(bash);
+    // pi names: read/write/edit + tiny legacy aliases read_file/write_file/edit_file for compat
     set.add_tool(ReadFileTool::new(Arc::clone(&state)));
+    set.add_tool(ReadFileAliasTool::new(Arc::clone(&state)));
     set.add_tool(WriteFileTool::new(Arc::clone(&state)));
+    set.add_tool(WriteFileAliasTool::new(Arc::clone(&state)));
     set.add_tool(EditFileTool::new(Arc::clone(&state)));
+    set.add_tool(EditFileAliasTool::new(Arc::clone(&state)));
     set.add_tool(DeleteFileTool::new(Arc::clone(&state)));
     set.add_tool(ListFilesTool::new(Arc::clone(&state)));
     set.add_tool(SearchFilesTool::new(Arc::clone(&state)));
