@@ -43,7 +43,6 @@ use rig::completion::Message;
 use tiny_code_agent::{
     config::AgentConfig,
     context::compaction::{build_compacted_history, compact_local, should_compact, CompactionPolicy},
-    mcp::McpConfig,
     session::{SessionManager, manager::{generate_session_id, session_path_for}},
     skills::SkillRegistry,
     agent::{hooks::LoggingHook, permissions::PermissionMode},
@@ -211,7 +210,6 @@ fn ui(f: &mut Frame, state: &TuiState, input_cursor_col: u16) {
 pub async fn run_tui<M>(
     agent: rig::agent::Agent<M>,
     skills: SkillRegistry,
-    _mcp: McpConfig,
     cfg: AgentConfig,
     initial_input: String,
 ) -> Result<()>
@@ -407,7 +405,6 @@ pub async fn run_tui_pi<M>(
     model: M,
     preamble: String,
     toolset: Arc<rig::tool::ToolSet>,
-    mcp_servers: Arc<Vec<tiny_code_agent::mcp::LoadedMcpServer>>,
     _skills: SkillRegistry,
     cfg: AgentConfig,
     initial_input: String,
@@ -477,7 +474,6 @@ where
                                     state.messages.clone(),
                                     &prompt,
                                     Arc::clone(&toolset),
-                                    Arc::clone(&mcp_servers),
                                     cfg.max_turns,
                                     cfg.effective_concurrency(),
                                     Arc::clone(&policy),

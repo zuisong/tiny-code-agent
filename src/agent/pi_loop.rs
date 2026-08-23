@@ -16,7 +16,6 @@ use crate::agent::{
     parallel::should_force_sequential,
     permissions::{PermissionPolicy, ToolPermission},
 };
-use crate::mcp::LoadedMcpServer;
 
 pub struct PiLoopOutput {
     pub text: String,
@@ -31,7 +30,6 @@ pub async fn run_pi_loop<M>(
     history: Vec<Message>,
     prompt: &str,
     toolset: Arc<ToolSet>,
-    mcp_servers: Arc<Vec<LoadedMcpServer>>,
     max_turns: usize,
     concurrency: usize,
     policy: Arc<PermissionPolicy>,
@@ -99,7 +97,7 @@ where
             // pi executeToolCallsSequential — prepare+execute one by one, emit in order
             let mut out = Vec::new();
             for tc in tool_calls {
-                let msg = execute_one(&tc, toolset.clone(), mcp_servers.clone(), policy.clone()).await;
+                let msg = execute_one(&tc, toolset.clone(), policy.clone()).await;
                 out.push(msg);
             }
             out
@@ -110,9 +108,8 @@ where
                 .into_iter()
                 .map(|tc| {
                     let ts = toolset.clone();
-                    let mcp = mcp_servers.clone();
                     let pol = policy.clone();
-                    async move { execute_one(&tc, ts, mcp, pol).await }
+                    async move { execute_one(&tc, ts, pol).await }
                 })
                 .collect();
             futures::future::join_all(futs).await
@@ -133,7 +130,6 @@ where
 async fn execute_one(
     tc: &ToolCall,
     toolset: Arc<ToolSet>,
-    _mcp_servers: Arc<Vec<LoadedMcpServer>>,
     policy: Arc<PermissionPolicy>,
 ) -> Message {
     let name = tc.function.name.as_str();

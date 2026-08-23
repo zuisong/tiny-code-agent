@@ -15,7 +15,6 @@ use tiny_code_agent::{
         permissions::PermissionPolicy,
     },
     config::AgentConfig,
-    mcp::{McpConfig, load_enabled_servers},
     skills::SkillRegistry,
 };
 
@@ -49,11 +48,9 @@ async fn main() -> Result<()> {
         }
     }
     let skills = Arc::new(registry);
-    let mcp = McpConfig::load_optional("mcp.toml").context("failed to load MCP config")?;
     let policy = Arc::new(PermissionPolicy::from_config(&cfg.permissions));
     let preamble = system_prompt(&state.workdir, &state.shell_name, &skills);
     let toolset = Arc::new(build_toolset(Arc::clone(&state), Arc::clone(&skills), Some(Arc::clone(&policy))));
-    let mcp_servers = Arc::new(load_enabled_servers(&mcp, &workdir).await.context("failed to connect MCP")?);
 
     let cli_args: Vec<String> = env::args().skip(1).collect();
     // --tui flag launches alt-screen layout (pi packages/tui) — rig only for API, loop is pi_loop
@@ -63,7 +60,6 @@ async fn main() -> Result<()> {
             completion_model,
             preamble,
             toolset,
-            mcp_servers,
             (*skills).clone(),
             cfg,
             tui_args,
@@ -79,7 +75,6 @@ async fn main() -> Result<()> {
             history,
             &prompt,
             toolset,
-            mcp_servers,
             cfg.max_turns,
             cfg.effective_concurrency(),
             policy,
@@ -93,9 +88,7 @@ async fn main() -> Result<()> {
         completion_model,
         preamble,
         toolset,
-        mcp_servers,
         (*skills).clone(),
-        mcp,
         cfg,
     )
     .await

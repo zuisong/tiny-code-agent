@@ -6,8 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.100"
 dotenvy = "0.15.7"
-rig = { version = "0.40.0", features = ["rmcp"],default-features = false }
-rmcp = { version = "1.8", features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
+rig = { version = "0.40.0", default-features = false }
 rustyline = "18.0.0"
 futures = "0.3"
 schemars = "1.0.4"

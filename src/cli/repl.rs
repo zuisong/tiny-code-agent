@@ -9,7 +9,6 @@ use rig::tool::ToolSet;
 use tiny_code_agent::{
     config::AgentConfig,
     context::compaction::{CompactionPolicy, build_compacted_history, compact_local, estimate_tokens, should_compact},
-    mcp::McpConfig,
     session::{SessionManager, manager::{generate_session_id, session_path_for}},
     skills::SkillRegistry,
     agent::permissions::{PermissionMode, PermissionPolicy},
@@ -21,22 +20,19 @@ pub async fn run_repl<M, H>(
     agent: rig::agent::Agent<M>,
     hook: H,
     skills: SkillRegistry,
-    mcp: McpConfig,
 ) -> Result<()>
 where
     M: rig::completion::CompletionModel + rig::wasm_compat::WasmCompatSend + 'static,
     H: AgentHook<M> + Clone + 'static,
 {
-    // Backward-compat wrapper: delegate to enhanced repl with default config
     let workdir = env::current_dir().context("failed to determine current directory")?;
     let cfg = AgentConfig::load_layered(&workdir).unwrap_or_default();
-    run_repl_enhanced(agent, skills, mcp, cfg, hook).await
+    run_repl_enhanced(agent, skills, cfg, hook).await
 }
 
 pub async fn run_repl_enhanced<M, H>(
     agent: rig::agent::Agent<M>,
     skills: SkillRegistry,
-    mcp: McpConfig,
     cfg: AgentConfig,
     base_hook: H,
 ) -> Result<()>
@@ -116,10 +112,7 @@ where
             continue;
         }
 
-        if matches!(prompt, ".mcp list" | ".mcp") {
-            print_mcp_servers(&mcp);
-            continue;
-        }
+
 
         if prompt == ".session info" || prompt == ".session" {
             println!("session: {} ({} entries) → {}", session_id, session.len().unwrap_or(0), session_path.display());
@@ -313,7 +306,7 @@ fn print_banner(cfg: &AgentConfig, session_id: &str, policy: &PermissionPolicy) 
         if cfg.compaction.enabled { "on" } else { "off" }, cfg.compaction.threshold_tokens);
     println!("Available commands:");
     println!("  .help              - Show help");
-    println!("  .skills / .mcp     - List skills / MCP servers");
+    println!("  .skills            - List skills");
     println!("  .skills show|enable|disable <name>");
     println!("  .session info|new|list|load <id> - Session persistence (pi harness)");
     println!("  .compact           - Manual compaction");
@@ -327,7 +320,6 @@ fn print_help() {
     println!("📖 Available Commands:");
     println!("  .help    - Show this help message");
     println!("  .skills  - List loaded skills");
-    println!("  .mcp     - List configured MCP servers");
     println!("  .skills show <name>     - Show a skill");
     println!("  .skills enable <name>   - Enable a skill for future prompts");
     println!("  .skills disable <name>  - Disable an enabled skill");
@@ -365,45 +357,6 @@ fn print_skills(skills: &SkillRegistry) {
             "  {} - {}",
             skill.frontmatter.name, skill.frontmatter.description
         );
-    }
-}
-
-fn print_mcp_servers(mcp: &McpConfig) {
-    let servers = mcp.list_servers();
-    if servers.is_empty() {
-        println!("No MCP servers configured.");
-        return;
-    }
-
-    println!("Configured MCP servers:");
-    for (name, config) in servers {
-        let target = match config.transport {
-            tiny_code_agent::mcp::McpTransport::Stdio => {
-                config.command.as_deref().unwrap_or("(missing command)")
-            }
-            tiny_code_agent::mcp::McpTransport::StreamableHttp => {
-                config.url.as_deref().unwrap_or("(missing url)")
-            }
-        };
-        let status = if config.enabled {
-            "enabled"
-        } else {
-            "disabled"
-        };
-        println!(
-            "  {} [{}] {} {}",
-            name,
-            status,
-            format_transport(&config.transport),
-            target
-        );
-    }
-}
-
-fn format_transport(transport: &tiny_code_agent::mcp::McpTransport) -> &'static str {
-    match transport {
-        tiny_code_agent::mcp::McpTransport::Stdio => "stdio",
-        tiny_code_agent::mcp::McpTransport::StreamableHttp => "streamable_http",
     }
 }
 
@@ -451,9 +404,7 @@ pub async fn run_repl_pi<M>(
     model: M,
     preamble: String,
     toolset: Arc<ToolSet>,
-    mcp_servers: Arc<Vec<tiny_code_agent::mcp::LoadedMcpServer>>,
     skills: SkillRegistry,
-    _mcp: McpConfig,
     cfg: AgentConfig,
 ) -> Result<()>
 where
@@ -504,7 +455,7 @@ where
         let _ = session.append_message("user", &enriched);
         // pi runLoop directly — rig only for completion API
         let out = tiny_code_agent::agent::pi_loop::run_pi_loop(
-            model.clone(), &preamble, history.clone(), &enriched, Arc::clone(&toolset), Arc::clone(&mcp_servers), cfg.max_turns, cfg.effective_concurrency(), Arc::clone(&permission_policy)
+            model.clone(), &preamble, history.clone(), &enriched, Arc::clone(&toolset), cfg.max_turns, cfg.effective_concurrency(), Arc::clone(&permission_policy)
         ).await?;
         println!("{}", out.text.trim());
         eprintln!("📊 Usage: input={} output={} total={}  history {}msgs", out.usage.input_tokens, out.usage.output_tokens, out.usage.total_tokens, out.history.len());
