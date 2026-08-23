@@ -30,7 +30,10 @@ pub enum AgentError {
 
 // Modules
 pub mod agent;
+pub mod config;
+pub mod context;
 pub mod mcp;
+pub mod session;
 pub mod skills;
 pub mod tools;
 pub mod utils;

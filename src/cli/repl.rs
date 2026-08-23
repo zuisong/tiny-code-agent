@@ -1,14 +1,21 @@
 use std::collections::BTreeSet;
 use std::env;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use rig::{
-    agent::AgentHook,
-    completion::Message,
-};
+use rig::{agent::AgentHook, completion::Message};
 use rustyline::{DefaultEditor, error::ReadlineError};
-use tiny_code_agent::{DEFAULT_MAX_TURNS, mcp::McpConfig, skills::SkillRegistry};
+use tiny_code_agent::{
+    config::AgentConfig,
+    context::compaction::{CompactionPolicy, build_compacted_history, compact_local, estimate_tokens, should_compact},
+    mcp::McpConfig,
+    session::{SessionManager, manager::{generate_session_id, session_path_for}},
+    skills::SkillRegistry,
+    agent::permissions::{PermissionMode, PermissionPolicy},
+    agent::hooks_ext::PolicyHook,
+};
 
+#[allow(dead_code)]
 pub async fn run_repl<M, H>(
     agent: rig::agent::Agent<M>,
     hook: H,
@@ -19,18 +26,58 @@ where
     M: rig::completion::CompletionModel + rig::wasm_compat::WasmCompatSend + 'static,
     H: AgentHook<M> + Clone + 'static,
 {
+    // Backward-compat wrapper: delegate to enhanced repl with default config
+    let workdir = env::current_dir().context("failed to determine current directory")?;
+    let cfg = AgentConfig::load_layered(&workdir).unwrap_or_default();
+    run_repl_enhanced(agent, skills, mcp, cfg, hook).await
+}
+
+pub async fn run_repl_enhanced<M, H>(
+    agent: rig::agent::Agent<M>,
+    skills: SkillRegistry,
+    mcp: McpConfig,
+    cfg: AgentConfig,
+    base_hook: H,
+) -> Result<()>
+where
+    M: rig::completion::CompletionModel + rig::wasm_compat::WasmCompatSend + 'static,
+    H: AgentHook<M> + Clone + 'static,
+{
+    let workdir = env::current_dir().context("failed to determine current directory")?;
     let mut history = Vec::<Message>::new();
+
+    // --- pi-like: session persistence (AgentHarness session) ---
+    let session_id = generate_session_id();
+    let session_path = session_path_for(&session_id);
+    let mut session = SessionManager::with_jsonl("main", &session_path)
+        .unwrap_or_else(|_| {
+            // fallback to memory
+            let store: Arc<dyn tiny_code_agent::session::SessionStore> =
+                Arc::new(tiny_code_agent::session::MemoryStore::new());
+            SessionManager::new("main", store)
+        });
+    eprintln!("📝 session {} → {}", session_id, session_path.display());
+
+    // --- pi-like: layered config + compaction policy ---
+    let compaction_policy = CompactionPolicy {
+        enabled: cfg.compaction.enabled,
+        threshold_tokens: cfg.compaction.threshold_tokens,
+        retain_tail: cfg.compaction.retain_tail,
+    };
+
+    // --- pi-like: permission policy harness (ask/plan/allow) ---
+    let mut permission_policy = Arc::new(PermissionPolicy::from_config(&cfg.permissions));
+    let max_turns = cfg.max_turns;
+
     let mut enabled_skills = BTreeSet::<String>::new();
     let mut editor = DefaultEditor::new().context("failed to initialize line editor")?;
-    let history_path = env::current_dir()
-        .context("failed to determine current directory")?
-        .join(".tiny-code-agent-history");
+    let history_path = workdir.join(".tiny-code-agent-history");
 
     if history_path.exists() {
         let _ = editor.load_history(&history_path);
     }
 
-    print_banner();
+    print_banner(&cfg, &session_id, &permission_policy);
 
     loop {
         let input = match editor.readline("agent> ") {
@@ -71,6 +118,96 @@ where
             continue;
         }
 
+        if prompt == ".session info" || prompt == ".session" {
+            println!("session: {} ({} entries) → {}", session_id, session.len().unwrap_or(0), session_path.display());
+            println!("history: {} messages (~{} tokens)", history.len(), estimate_tokens(&history));
+            continue;
+        }
+
+        if prompt == ".session new" {
+            let new_id = generate_session_id();
+            let new_path = session_path_for(&new_id);
+            match SessionManager::with_jsonl("main", &new_path) {
+                Ok(mgr) => {
+                    session = mgr;
+                    history.clear();
+                    println!("✅ new session {new_id} → {}", new_path.display());
+                }
+                Err(e) => eprintln!("failed to create session: {e}"),
+            }
+            continue;
+        }
+
+        if prompt == ".session list" {
+            let dir = tiny_code_agent::session::manager::default_session_dir();
+            println!("sessions in {}:", dir.display());
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for e in entries.flatten() {
+                    println!("  {}", e.path().display());
+                }
+            } else {
+                println!("  (no session dir yet)");
+            }
+            continue;
+        }
+
+        if let Some(id) = prompt.strip_prefix(".session load ").map(str::trim) {
+            let path = session_path_for(id);
+            if !path.exists() {
+                eprintln!("session {id} not found at {}", path.display());
+                continue;
+            }
+            match SessionManager::resume_from(&path, "main") {
+                Ok(mgr) => {
+                    match mgr.to_messages() {
+                        Ok(msgs) => {
+                            history = msgs;
+                            session = mgr;
+                            println!("✅ resumed session {id} ({} messages)", history.len());
+                        }
+                        Err(e) => eprintln!("failed to replay session: {e}"),
+                    }
+                }
+                Err(e) => eprintln!("failed to load session: {e}"),
+            }
+            continue;
+        }
+
+        if prompt == ".compact" {
+            if let Some(result) = compact_local(&history, &compaction_policy) {
+                let tokens_before = result.tokens_before;
+                history = build_compacted_history(&result);
+                let _ = session.append_compaction(&result.summary, tokens_before);
+                println!("✅ compacted: {} tokens before → {} messages now", tokens_before, history.len());
+            } else {
+                println!("nothing to compact (history too short)");
+            }
+            continue;
+        }
+
+        if let Some(mode_str) = prompt.strip_prefix(".mode ").map(str::trim) {
+            match mode_str.parse::<PermissionMode>() {
+                Ok(mode) => {
+                    let mut pol = (*permission_policy).clone();
+                    pol.mode = mode;
+                    permission_policy = Arc::new(pol);
+                    println!("✅ permission mode → {:?}", mode);
+                }
+                Err(e) => eprintln!("{e} (use: plan | ask | allow)"),
+            }
+            continue;
+        }
+
+        if prompt == ".mode" {
+            println!("current mode: {:?}", permission_policy.mode);
+            continue;
+        }
+
+        if prompt == ".config" || prompt == ".config show" {
+            println!("{}", toml::to_string_pretty(&cfg).unwrap_or_else(|_| "(failed to serialize)".into()));
+            continue;
+        }
+
         if let Some(name) = prompt.strip_prefix(".skills show ").map(str::trim) {
             show_skill(&skills, name);
             continue;
@@ -95,38 +232,74 @@ where
         let _ = editor.add_history_entry(prompt);
         let _ = editor.save_history(&history_path);
 
+        // --- pi-like: auto-compaction before each turn (harness compaction) ---
+        if should_compact(&compaction_policy, &history) {
+            if let Some(result) = compact_local(&history, &compaction_policy) {
+                let tokens_before = result.tokens_before;
+                eprintln!("🗜️  auto-compacting history ({} tokens, {} msgs) → retaining {} tail",
+                    tokens_before, history.len(), compaction_policy.retain_tail);
+                history = build_compacted_history(&result);
+                let _ = session.append_compaction(&result.summary, tokens_before);
+            }
+        }
+
         let enriched_prompt = inject_enabled_skills(prompt, &skills, &enabled_skills);
 
-        let response = agent
-            .runner(enriched_prompt)
-            .history(history.clone())
-            .add_hook(hook.clone())
-            .max_turns(DEFAULT_MAX_TURNS)
-            .run()
-            .await?;
+        // persist user message to session (pi Entry::Message)
+        let _ = session.append_message("user", &enriched_prompt);
+
+        // Use policy hook when config mode is not pure allow/log, else base hook
+        // We compose by selecting appropriate hook per-run; for simplicity, use PolicyHook when policy != default allow-less
+        let response = if permission_policy.mode != PermissionMode::Allow || !permission_policy.allow_tools.is_empty() || !permission_policy.deny_tools.is_empty() {
+            let policy_hook = PolicyHook::new(Arc::clone(&permission_policy));
+            agent
+                .runner(enriched_prompt.clone())
+                .history(history.clone())
+                .add_hook(policy_hook)
+                .max_turns(max_turns)
+                .run()
+                .await?
+        } else {
+            agent
+                .runner(enriched_prompt.clone())
+                .history(history.clone())
+                .add_hook(base_hook.clone())
+                .max_turns(max_turns)
+                .run()
+                .await?
+        };
 
         println!("{}", response.output.trim());
         eprintln!(
             "📊 Usage: input={} output={} total={}",
             response.usage.input_tokens, response.usage.output_tokens, response.usage.total_tokens
         );
+
+        // persist assistant response + update in-memory history (rig runner doesn't auto-extend history)
+        let output = response.output.trim().to_string();
+        let _ = session.append_message("assistant", &output);
+        history.push(Message::user(enriched_prompt));
+        history.push(Message::assistant(output));
     }
 
     Ok(())
 }
 
-fn print_banner() {
-    println!("🤖 Tiny Code Agent");
+fn print_banner(cfg: &AgentConfig, session_id: &str, policy: &PermissionPolicy) {
+    println!("🤖 Tiny Code Agent — pi-core edition");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+    println!(" model: {}  max_turns: {}  mode: {:?}", cfg.model, cfg.max_turns, policy.mode);
+    println!(" session: {session_id}  compaction: {} (threshold {} tokens)",
+        if cfg.compaction.enabled { "on" } else { "off" }, cfg.compaction.threshold_tokens);
     println!("Available commands:");
-    println!("  .help    - Show this help message");
-    println!("  .skills  - List loaded skills");
-    println!("  .mcp     - List configured MCP servers");
-    println!("  .skills show <name>     - Show a skill");
-    println!("  .skills enable <name>   - Enable a skill for future prompts");
-    println!("  .skills disable <name>  - Disable an enabled skill");
-    println!("  .clear   - Clear conversation history");
-    println!("  .exit    - Exit the agent");
+    println!("  .help              - Show help");
+    println!("  .skills / .mcp     - List skills / MCP servers");
+    println!("  .skills show|enable|disable <name>");
+    println!("  .session info|new|list|load <id> - Session persistence (pi harness)");
+    println!("  .compact           - Manual compaction");
+    println!("  .mode [plan|ask|allow] - Permission mode");
+    println!("  .config show       - Show layered config");
+    println!("  .clear / .exit");
     println!("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
 }
 
@@ -138,6 +311,13 @@ fn print_help() {
     println!("  .skills show <name>     - Show a skill");
     println!("  .skills enable <name>   - Enable a skill for future prompts");
     println!("  .skills disable <name>  - Disable an enabled skill");
+    println!("  .session info           - Show current session");
+    println!("  .session new            - Start a new persisted session");
+    println!("  .session list           - List persisted sessions");
+    println!("  .session load <id>      - Resume a session");
+    println!("  .compact                - Manually compact history");
+    println!("  .mode [plan|ask|allow]  - Switch permission mode");
+    println!("  .config show            - Show resolved config");
     println!("  .clear   - Clear conversation history");
     println!("  .exit    - Exit the agent");
     println!("\n🛠️  Available Tools:");

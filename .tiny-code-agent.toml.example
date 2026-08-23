@@ -1,0 +1,26 @@
+# tiny-code-agent layered config — mirrors pi's SettingsManager
+# Copy to `~/.tiny-code-agent/config.toml` (global) or `<workdir>/.tiny-code-agent.toml` (project)
+
+model = "gpt-4o-mini"
+max_turns = 32
+max_output_bytes = 16000
+
+# Skill discovery — like pi's skill dirs (project + global)
+skills_dirs = ["skills"]
+
+[compaction]
+enabled = true
+threshold_tokens = 120000   # auto-compact when history exceeds
+retain_tail = 10            # keep most recent N messages verbatim
+
+[permissions]
+# default_mode: "allow" | "ask" | "plan"  (pi: plan mode is read-only)
+default_mode = "allow"
+allow_tools = []            # e.g. ["read_file", "list_files"] — empty means allow all
+deny_tools = []             # e.g. ["bash"]
+allow_commands = []
+deny_commands = []          # e.g. ["rm -rf", "sudo"]
+
+[providers.openai]
+# base_url = "https://api.openai.com/v1"
+api_key_env = "OPENAI_API_KEY"

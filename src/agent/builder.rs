@@ -4,7 +4,8 @@ use anyhow::{Context, Result};
 use rig::{prelude::*, providers::openai};
 
 use crate::{
-    AgentState, DEFAULT_OUTPUT_LIMIT,
+    AgentState,
+    config::AgentConfig,
     mcp::{LoadedMcpServer, McpConfig, load_enabled_servers},
     skills::SkillRegistry,
     tools::{
@@ -22,13 +23,17 @@ where
 }
 
 pub fn build_state(workdir: PathBuf) -> Arc<AgentState> {
-    let (shell_path, shell_name) = resolve_shell();
+    let cfg = AgentConfig::load_layered(&workdir).unwrap_or_default();
+    build_state_with_config(workdir, &cfg)
+}
 
+pub fn build_state_with_config(workdir: PathBuf, cfg: &AgentConfig) -> Arc<AgentState> {
+    let (shell_path, shell_name) = resolve_shell();
     Arc::new(AgentState {
         workdir,
         shell_path,
         shell_name,
-        max_output_bytes: DEFAULT_OUTPUT_LIMIT,
+        max_output_bytes: cfg.max_output_bytes,
     })
 }
 
@@ -72,7 +77,7 @@ pub async fn build_agent(
     })
 }
 
-fn system_prompt(workdir: &Path, shell_name: &str, skills: &SkillRegistry) -> String {
+pub fn system_prompt(workdir: &Path, shell_name: &str, skills: &SkillRegistry) -> String {
     format!(
         "You are a coding agent working in {}.
 
