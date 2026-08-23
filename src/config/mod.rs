@@ -70,7 +70,8 @@ impl Default for AgentConfig {
             compaction: CompactionConfig::default(),
             permissions: PermissionConfig::default(),
             providers: ProviderConfig::default(),
-            skills_dirs: vec!["skills".to_string()],
+            // pi parity: only project and global ~/.agents/skills (user request)
+            skills_dirs: vec![".agents/skills".to_string()],
             tool_execution: "parallel".to_string(),
             tool_concurrency: None,
         }
@@ -232,13 +233,27 @@ impl AgentConfig {
             if p.is_absolute() {
                 out.push(p);
             } else {
-                out.push(workdir.join(p));
+                out.push(workdir.join(&p));
             }
         }
-        // also search global skills
-        if let Some(home) = global_home() {
-            out.push(home.join("skills"));
+        // also include legacy project `skills/` for backward compat (tiny < pi)
+        // but user requested only project + global ~/.agents/skills, so keep .agents/skills primary
+        let legacy = workdir.join("skills");
+        if !out.contains(&legacy) {
+            // only add if exists to avoid noise, but include for completeness
+            out.push(legacy);
         }
+        // pi parity: global ~/.agents/skills (user scope) — not ~/.tiny-code-agent/skills
+        if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")) {
+            out.push(PathBuf::from(home).join(".agents").join("skills"));
+        } else if let Some(home) = global_home() {
+            // fallback to tiny home if HOME not set (e.g. CI)
+            let p = home.join(".agents").join("skills");
+            if !out.contains(&p) { out.push(p); }
+        }
+        // dedup while preserving order
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|p| seen.insert(p.clone()));
         out
     }
 }

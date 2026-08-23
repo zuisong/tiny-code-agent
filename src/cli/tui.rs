@@ -294,6 +294,7 @@ where
     if !initial_input.trim().is_empty() {
         state.input = initial_input;
         state.cursor = state.input.len();
+        state.update_slash_menu();
     }
 
     // --- enter alt-screen (pi: \x1b[?1049h, \x1b[?7l, mouse, 2026h) ---
@@ -363,15 +364,15 @@ where
                                 }
 
                                 // handle local slash commands without LLM round-trip (pi slash palette)
-                                if prompt.starts_with('/') || prompt.starts_with('.') {
+                                if prompt.starts_with('/') {
                                     match prompt.as_str() {
-                                        ".clear" | "/clear" | "clear" => {
+                                        "/clear" | "clear" => {
                                             state.rendered_lines.clear();
                                             state.messages.clear();
                                             state.input.clear(); state.cursor = 0;
                                             continue;
                                         }
-                                        ".help" | "/help" => {
+                                        "/help" | "help" => {
                                             state.push_assistant("Commands: Enter send, Esc clear, Ctrl-C quit, Ctrl-L clear transcript, PageUp/PageDown scroll. Slash: /clear /help");
                                             state.input.clear(); state.cursor = 0;
                                             continue;
@@ -435,10 +436,10 @@ where
                                 }
                                 state.update_slash_menu();
                             }
-                            (KeyCode::Left, _) => { if state.cursor > 0 { state.cursor -= 1; } }
-                            (KeyCode::Right, _) => { if state.cursor < state.input.chars().count() { state.cursor += 1; } }
-                            (KeyCode::Home, _) => state.cursor = 0,
-                            (KeyCode::End, _) => state.cursor = state.input.chars().count(),
+                            (KeyCode::Left, _) => { if state.cursor > 0 { state.cursor -= 1; } state.update_slash_menu(); }
+                            (KeyCode::Right, _) => { if state.cursor < state.input.chars().count() { state.cursor += 1; } state.update_slash_menu(); }
+                            (KeyCode::Home, _) => { state.cursor = 0; state.update_slash_menu(); }
+                            (KeyCode::End, _) => { state.cursor = state.input.chars().count(); state.update_slash_menu(); }
                             (KeyCode::PageUp, _) => { state.scroll = state.scroll.saturating_add(5); }
                             (KeyCode::PageDown, _) => { state.scroll = state.scroll.saturating_sub(5); }
                             (KeyCode::Up, _) => { // scroll up history view
@@ -494,6 +495,7 @@ where
     if !initial_input.trim().is_empty() {
         state.input = initial_input;
         state.cursor = state.input.len();
+        state.update_slash_menu();
     }
     enable_raw_mode()?;
     let mut stdout = io::stdout();
@@ -548,7 +550,7 @@ where
                                         state.push_assistant(&format!("[compacted {tb} tokens]"));
                                     }
                                 }
-                                if matches!(prompt.as_str(), ".clear" | "/clear" | "clear") { state.rendered_lines.clear(); state.messages.clear(); state.input.clear(); state.cursor = 0; continue; }
+                                if matches!(prompt.as_str(), "/clear" | "clear") { state.rendered_lines.clear(); state.messages.clear(); state.input.clear(); state.cursor = 0; continue; }
                                 state.push_user(&prompt);
                                 let _ = session.append_message("user", &prompt);
                                 state.input.clear(); state.cursor = 0;
@@ -597,10 +599,10 @@ where
                                 }
                                 state.update_slash_menu();
                             }
-                            (KeyCode::Left, _) => { if state.cursor > 0 { state.cursor -= 1; } }
-                            (KeyCode::Right, _) => { if state.cursor < state.input.chars().count() { state.cursor += 1; } }
-                            (KeyCode::Home, _) => state.cursor = 0,
-                            (KeyCode::End, _) => state.cursor = state.input.chars().count(),
+                            (KeyCode::Left, _) => { if state.cursor > 0 { state.cursor -= 1; } state.update_slash_menu(); }
+                            (KeyCode::Right, _) => { if state.cursor < state.input.chars().count() { state.cursor += 1; } state.update_slash_menu(); }
+                            (KeyCode::Home, _) => { state.cursor = 0; state.update_slash_menu(); }
+                            (KeyCode::End, _) => { state.cursor = state.input.chars().count(); state.update_slash_menu(); }
                             (KeyCode::PageUp, _) => { state.scroll = state.scroll.saturating_add(5); }
                             (KeyCode::PageDown, _) => { state.scroll = state.scroll.saturating_sub(5); }
                             (KeyCode::Up, _) => { state.scroll = state.scroll.saturating_add(1); }
