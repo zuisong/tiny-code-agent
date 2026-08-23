@@ -45,7 +45,18 @@ async fn main() -> Result<()> {
     let toolset = Arc::new(build_toolset(Arc::clone(&state), Arc::clone(&skills), Some(Arc::clone(&policy))));
 
     let cli_args: Vec<String> = env::args().skip(1).collect();
-    // --tui flag launches alt-screen layout (pi packages/tui) — rig only for API, loop is pi_loop
+    // pi parity: default is TUI (like pi), --tui kept as alias, single-shot prompt otherwise
+    if cli_args.is_empty() {
+        return crate::cli::tui::run_tui_pi(
+            completion_model,
+            preamble,
+            toolset,
+            (*skills).clone(),
+            cfg,
+            String::new(),
+        )
+        .await;
+    }
     if cli_args.first().is_some_and(|a| a == "--tui" || a == "tui") {
         let tui_args = cli_args.into_iter().skip(1).collect::<Vec<_>>().join(" ");
         return crate::cli::tui::run_tui_pi(
@@ -58,36 +69,25 @@ async fn main() -> Result<()> {
         )
         .await;
     }
-    if !cli_args.is_empty() {
-        let prompt = cli_args.join(" ");
-        if prompt.trim_start().starts_with('/') {
-            if let Some(out) = crate::cli::slash::dispatch_slash_cli(&prompt, &skills) {
-                println!("{}", out);
-                return Ok(());
-            }
+    let prompt = cli_args.join(" ");
+    if prompt.trim_start().starts_with('/') {
+        if let Some(out) = crate::cli::slash::dispatch_slash_cli(&prompt, &skills) {
+            println!("{}", out);
+            return Ok(());
         }
-        let history = Vec::<Message>::new();
-        let out = tiny_code_agent::agent::pi_loop::run_pi_loop(
-            completion_model,
-            &preamble,
-            history,
-            &prompt,
-            toolset,
-            cfg.max_turns,
-            cfg.effective_concurrency(),
-            policy,
-        )
-        .await?;
-        println!("{}", out.text.trim());
-        return Ok(());
     }
-
-    cli::repl::run_repl_pi(
+    let history = Vec::<Message>::new();
+    let out = tiny_code_agent::agent::pi_loop::run_pi_loop(
         completion_model,
-        preamble,
+        &preamble,
+        history,
+        &prompt,
         toolset,
-        (*skills).clone(),
-        cfg,
+        cfg.max_turns,
+        cfg.effective_concurrency(),
+        policy,
     )
-    .await
+    .await?;
+    println!("{}", out.text.trim());
+    Ok(())
 }
