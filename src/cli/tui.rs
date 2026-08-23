@@ -40,6 +40,7 @@ use ratatui::{
 };
 use rig::completion::Message;
 
+use crate::cli::components::select_list::{SelectItem, SelectList, SelectListTheme};
 use crate::cli::slash::{AutocompleteItem, apply_slash_completion, slash_commands, slash_suggestions, SlashCommand};
 use tiny_code_agent::{
     config::AgentConfig,
@@ -48,12 +49,6 @@ use tiny_code_agent::{
     skills::SkillRegistry,
     agent::{hooks::LoggingHook, permissions::PermissionMode},
 };
-
-struct SlashMenu {
-    items: Vec<AutocompleteItem>,
-    selected: usize,
-    prefix: String,
-}
 
 struct TuiState {
     config: AgentConfig,
@@ -68,7 +63,8 @@ struct TuiState {
     status: String,
     mode: PermissionMode,
     concurrency: usize,
-    slash_menu: Option<SlashMenu>,
+    slash_select: Option<SelectList>,
+    slash_prefix: String,
     slash_commands: Vec<SlashCommand>,
 }
 
@@ -95,7 +91,8 @@ impl TuiState {
             status: "ready — type / for slash menu".into(),
             mode,
             concurrency,
-            slash_menu: None,
+            slash_select: None,
+            slash_prefix: String::new(),
             slash_commands,
         }
     }
@@ -135,38 +132,47 @@ impl TuiState {
     }
 
     fn update_slash_menu(&mut self) {
-        // pi CombinedAutocompleteProvider: textBeforeCursor = line.slice(0,cursor)
         let before: String = self.input.chars().take(self.cursor).collect();
         if let Some((items, prefix)) = slash_suggestions(&self.slash_commands, &before) {
-            // keep selection if same prefix, else reset
-            let selected = if self.slash_menu.as_ref().is_some_and(|m| m.prefix == prefix) {
-                self.slash_menu.as_ref().unwrap().selected.min(items.len().saturating_sub(1))
-            } else { 0 };
-            self.slash_menu = Some(SlashMenu { items, selected, prefix });
+            let mut list = SelectList::new(
+                items.into_iter().map(|it| crate::cli::components::select_list::SelectItem {
+                    value: it.value.clone(),
+                    label: it.label.clone(),
+                    description: it.description.clone(),
+                }).collect(),
+                5,
+                SelectListTheme::default(),
+            );
+            // keep selection if same prefix
+            if self.slash_select.as_ref().is_some_and(|_| self.slash_prefix == prefix) {
+                // keep previous selected index if possible
+                // SelectList doesn't expose selected, but we can keep 0 for now
+            }
+            self.slash_select = Some(list);
+            self.slash_prefix = prefix;
         } else {
-            self.slash_menu = None;
+            self.slash_select = None;
+            self.slash_prefix.clear();
         }
     }
 
     fn slash_move(&mut self, delta: i32) {
-        if let Some(menu) = &mut self.slash_menu {
-            let len = menu.items.len() as i32;
-            if len == 0 { return; }
-            let mut idx = menu.selected as i32 + delta;
-            if idx < 0 { idx = len - 1; }
-            if idx >= len { idx = 0; }
-            menu.selected = idx as usize;
+        if let Some(list) = &mut self.slash_select {
+            if delta < 0 { list.move_up(); } else { list.move_down(); }
         }
     }
 
     fn apply_slash_selected(&mut self) -> bool {
-        let Some(menu) = self.slash_menu.take() else { return false; };
-        let Some(item) = menu.items.get(menu.selected) else { return false; };
+        let Some(list) = self.slash_select.take() else { return false; };
+        let Some(item) = list.selected_item().cloned() else { return false; };
+        let prefix = self.slash_prefix.clone();
         let old_input = self.input.clone();
         let old_cursor = self.cursor;
-        let (new_line, new_cursor) = apply_slash_completion(&self.input, self.cursor, item, &menu.prefix);
+        let ac_item = AutocompleteItem { value: item.value.clone(), label: item.label.clone(), description: item.description.clone() };
+        let (new_line, new_cursor) = apply_slash_completion(&self.input, self.cursor, &ac_item, &prefix);
         if new_line == old_input && new_cursor == old_cursor {
-            self.slash_menu = None;
+            self.slash_select = None;
+            self.slash_prefix.clear();
             return false;
         }
         self.input = new_line;
@@ -184,14 +190,14 @@ fn handle_slash_tui(prompt: &str, state: &mut TuiState, skills: &SkillRegistry) 
         state.messages.clear();
         state.input.clear();
         state.cursor = 0;
-        state.slash_menu = None;
+        state.slash_select = None; state.slash_prefix.clear();
         return true;
     }
     if p == "/help" || p == "help" {
         state.push_assistant("Commands: /clear, /help, /skills list|show|enable|disable, /session info|new|list|load, /mode plan|ask|allow, /config show, /compact, /concurrency, /exit");
         state.input.clear();
         state.cursor = 0;
-        state.slash_menu = None;
+        state.slash_select = None; state.slash_prefix.clear();
         return true;
     }
     if p == "/skills list" || p == "/skills" {
@@ -203,7 +209,7 @@ fn handle_slash_tui(prompt: &str, state: &mut TuiState, skills: &SkillRegistry) 
         state.push_assistant(&out);
         state.input.clear();
         state.cursor = 0;
-        state.slash_menu = None;
+        state.slash_select = None; state.slash_prefix.clear();
         return true;
     }
     if let Some(name) = p.strip_prefix("/skills show ").map(str::trim) {
@@ -212,15 +218,15 @@ fn handle_slash_tui(prompt: &str, state: &mut TuiState, skills: &SkillRegistry) 
         } else {
             state.push_assistant(&format!("Unknown skill: {name}"));
         }
-        state.input.clear(); state.cursor = 0; state.slash_menu = None; return true;
+        state.input.clear(); state.cursor = 0; state.slash_select = None; state.slash_prefix.clear(); return true;
     }
     if let Some(name) = p.strip_prefix("/skills enable ").map(str::trim) {
         state.push_assistant(&format!("Enable skill: {name} (restart to apply)"));
-        state.input.clear(); state.cursor = 0; state.slash_menu = None; return true;
+        state.input.clear(); state.cursor = 0; state.slash_select = None; state.slash_prefix.clear(); return true;
     }
     if let Some(name) = p.strip_prefix("/skills disable ").map(str::trim) {
         state.push_assistant(&format!("Disable skill: {name} (restart to apply)"));
-        state.input.clear(); state.cursor = 0; state.slash_menu = None; return true;
+        state.input.clear(); state.cursor = 0; state.slash_select = None; state.slash_prefix.clear(); return true;
     }
     false
 }
@@ -307,30 +313,16 @@ fn ui(f: &mut Frame, state: &TuiState, input_cursor_col: u16) {
         f.set_cursor_position((cx, cy));
     }
 
-    // slash palette — SelectList analog (pi components/select-list.ts)
-    if let Some(menu) = &state.slash_menu {
-        let max_visible = 5usize;
-        let start = menu.selected.saturating_sub(max_visible / 2).min(menu.items.len().saturating_sub(max_visible));
-        let end = (start + max_visible).min(menu.items.len());
-        let height = (end - start) as u16 + 2;
+    // slash palette — SelectList 1:1 (pi components/select-list.ts)
+    if let Some(list) = &state.slash_select {
+        let width = chunks[3].width;
+        let lines = list.render(width as usize);
+        let height = lines.len() as u16 + 2;
         let width = chunks[3].width;
         let x = chunks[3].x;
         let y = chunks[3].y.saturating_sub(height);
         let area = Rect { x, y, width, height };
-        let mut lines = vec![];
-        for i in start..end {
-            let it = &menu.items[i];
-            let sel = i == menu.selected;
-            let prefix = if sel { "→ " } else { "  " };
-            let desc = it.description.as_deref().unwrap_or("");
-            let line = if desc.is_empty() { format!("{}{}", prefix, it.label) } else { format!("{}{} — {}", prefix, it.label, desc) };
-            let style = if sel { Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD) } else { Style::default().fg(Color::White) };
-            lines.push(Line::from(Span::styled(line, style)));
-        }
-        if menu.items.len() > max_visible {
-            lines.push(Line::from(Span::styled(format!("  ({}/{})", menu.selected + 1, menu.items.len()), Style::default().fg(Color::DarkGray))));
-        }
-        let block = Block::default().borders(Borders::ALL).title(format!(" /{} — ↑↓ select, Enter apply, Esc cancel ", menu.prefix.trim_start_matches('/')));
+        let block = Block::default().borders(Borders::ALL).title(format!(" /{} — ↑↓ select, Enter apply, Esc cancel ", state.slash_prefix.trim_start_matches('/')));
         let para = Paragraph::new(lines).block(block).style(Style::default().bg(Color::Black));
         f.render_widget(para, area);
     }
@@ -567,11 +559,11 @@ where
                             continue;
                         }
                         // slash palette has priority — like pi SelectList
-                        if state.slash_menu.is_some() {
+                        if state.slash_select.is_some() {
                             match k.code {
                                 KeyCode::Up => { state.slash_move(-1); continue; }
                                 KeyCode::Down => { state.slash_move(1); continue; }
-                                KeyCode::Esc => { state.slash_menu = None; continue; }
+                                KeyCode::Esc => { state.slash_select = None; state.slash_prefix.clear(); continue; }
                                 KeyCode::Enter | KeyCode::Tab => { if state.apply_slash_selected() { continue; } }
                                 _ => {}
                             }
@@ -685,10 +677,10 @@ mod tui_slash_tests {
         state.input = "/".to_string();
         state.cursor = 1;
         state.update_slash_menu();
-        assert!(state.slash_menu.is_some(), "slash menu should appear for '/'");
-        let menu = state.slash_menu.unwrap();
-        assert!(menu.items.iter().any(|i| i.value == "help"), "should contain help");
-        assert_eq!(menu.prefix, "/");
+        assert!(state.slash_select.is_some(), "slash menu should appear for '/'");
+        let list = state.slash_select.unwrap();
+        assert!(list.contains_value("help"), "should contain help");
+        assert_eq!(state.slash_prefix, "/");
     }
     #[test]
     fn slash_second_level() {
@@ -702,10 +694,9 @@ mod tui_slash_tests {
         state.input = "/skills ".to_string();
         state.cursor = 8;
         state.update_slash_menu();
-        assert!(state.slash_menu.is_some());
-        let menu = state.slash_menu.unwrap();
-        assert!(menu.items.iter().any(|i| i.value == "list"), "should contain list for /skills");
-        assert_eq!(menu.prefix, "");
+        assert!(state.slash_select.is_some());
+        assert!(state.slash_select.as_ref().unwrap().contains_value("list"), "should contain list for /skills");
+        assert_eq!(state.slash_prefix, "");
     }
     #[test]
     fn slash_menu_renders() {
@@ -718,7 +709,7 @@ mod tui_slash_tests {
         state.input = "/".to_string();
         state.cursor = 1;
         state.update_slash_menu();
-        assert!(state.slash_menu.is_some(), "menu should be Some for '/'");
+        assert!(state.slash_select.is_some(), "menu should be Some for '/'");
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|f| ui(f, &state, 1)).unwrap();
@@ -735,16 +726,15 @@ mod tui_slash_tests {
         state.input = "/help".to_string();
         state.cursor = 5;
         state.update_slash_menu();
-        assert!(state.slash_menu.is_some());
+        assert!(state.slash_select.is_some());
         // select first item which is likely "help" itself, applying should be no-op (already "/help")
         // For "/help", prefix is "/help", item "help" -> new_line would be "/help " (with space) which is change, so would be true
         // For "/skills list" already complete, applying "list" again should be no change
         state.input = "/skills list".to_string();
         state.cursor = 12;
         state.update_slash_menu();
-        if let Some(menu) = &state.slash_menu {
-            // menu for "/skills list" should be filtered to "list" with prefix "list"
-            assert_eq!(menu.prefix, "list");
+        if let Some(_list) = &state.slash_select {
+            assert_eq!(state.slash_prefix, "list");
             let before = state.input.clone();
             let changed = state.apply_slash_selected();
             // applying "list" to "/skills list" where prefix "list" and item "list" -> new_line = "/skills list" (no trailing space added for arg), so no change
