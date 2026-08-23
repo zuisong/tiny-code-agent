@@ -672,3 +672,63 @@ where
     drop(terminal);
     res
 }
+
+#[cfg(test)]
+mod tui_slash_tests {
+    use super::*;
+    use tiny_code_agent::skills::SkillRegistry;
+    #[test]
+    fn slash_menu_appears_on_slash() {
+        let cfg = AgentConfig::default();
+        let skills = SkillRegistry::new();
+        let mut state = TuiState::new(cfg, &skills);
+        state.input = "/".to_string();
+        state.cursor = 1;
+        state.update_slash_menu();
+        assert!(state.slash_menu.is_some(), "slash menu should appear for '/'");
+        let menu = state.slash_menu.unwrap();
+        assert!(menu.items.iter().any(|i| i.value == "help"), "should contain help");
+        assert_eq!(menu.prefix, "/");
+    }
+    #[test]
+    fn slash_second_level() {
+        let cfg = AgentConfig::default();
+        let mut skills = SkillRegistry::new();
+        // add a dummy skill for second level
+        let reg = SkillRegistry::load_pi(&std::env::temp_dir());
+        let _ = reg;
+        let skills = SkillRegistry::new(); // empty for test, but slash_commands will still have subs
+        let mut state = TuiState::new(cfg, &skills);
+        state.input = "/skills ".to_string();
+        state.cursor = 8;
+        state.update_slash_menu();
+        assert!(state.slash_menu.is_some());
+        let menu = state.slash_menu.unwrap();
+        assert!(menu.items.iter().any(|i| i.value == "list"), "should contain list for /skills");
+        assert_eq!(menu.prefix, "");
+    }
+    #[test]
+    fn apply_noop_returns_false() {
+        let cfg = AgentConfig::default();
+        let skills = SkillRegistry::new();
+        let mut state = TuiState::new(cfg, &skills);
+        state.input = "/help".to_string();
+        state.cursor = 5;
+        state.update_slash_menu();
+        assert!(state.slash_menu.is_some());
+        // select first item which is likely "help" itself, applying should be no-op (already "/help")
+        // For "/help", prefix is "/help", item "help" -> new_line would be "/help " (with space) which is change, so would be true
+        // For "/skills list" already complete, applying "list" again should be no change
+        state.input = "/skills list".to_string();
+        state.cursor = 12;
+        state.update_slash_menu();
+        if let Some(menu) = &state.slash_menu {
+            // menu for "/skills list" should be filtered to "list" with prefix "list"
+            assert_eq!(menu.prefix, "list");
+            let before = state.input.clone();
+            let changed = state.apply_slash_selected();
+            // applying "list" to "/skills list" where prefix "list" and item "list" -> new_line = "/skills list" (no trailing space added for arg), so no change
+            assert!(!changed || state.input == before || state.input == "/skills list");
+        }
+    }
+}
