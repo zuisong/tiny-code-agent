@@ -1,0 +1,16 @@
+[package]
+name = "tca-harness"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tca-agent-core = { path = "../tca-agent-core" }
+tca-ai = { path = "../tca-ai" }
+tca-protocol = { path = "../tca-protocol" }
+tca-session = { path = "../tca-session" }
+anyhow.workspace = true
+futures.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

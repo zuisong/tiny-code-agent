@@ -1,0 +1,18 @@
+[package]
+name = "tca-agent-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tca-ai = { path = "../tca-ai" }
+tca-protocol = { path = "../tca-protocol" }
+anyhow.workspace = true
+console.workspace = true
+dialoguer.workspace = true
+futures.workspace = true
+rig.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+schemars.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

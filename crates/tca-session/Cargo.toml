@@ -1,0 +1,13 @@
+[package]
+name = "tca-session"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+tca-protocol = { path = "../tca-protocol" }
+anyhow.workspace = true
+rig.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
