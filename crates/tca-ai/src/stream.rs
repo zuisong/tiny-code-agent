@@ -6,7 +6,6 @@ use std::sync::{Arc, OnceLock};
 
 use futures::future::BoxFuture;
 use rig::completion::{CompletionModel, CompletionRequest};
-use rig::OneOrMany;
 
 use crate::types::{
     AgentToolCall, AssistantContent, AssistantMessage, AssistantMessageEvent, LlmContext, Message,
@@ -128,7 +127,6 @@ pub fn has_default_stream_fn() -> bool {
 pub fn rig_stream_fn<M>(model: M) -> StreamFn
 where
     M: CompletionModel + Send + Sync + 'static,
-    M::Response: Send + Sync,
 {
     let model = Arc::new(model);
     Arc::new(move |pi_model: Model, ctx: LlmContext, opts: SimpleStreamOptions| {
@@ -157,13 +155,7 @@ where
             let request = CompletionRequest {
                 model: None,
                 preamble,
-                chat_history: OneOrMany::many(chat_history).unwrap_or_else(|_| {
-                    OneOrMany::one(rig::completion::Message::User {
-                        content: OneOrMany::one(rig::completion::message::UserContent::Text(
-                            rig::completion::message::Text::new(""),
-                        )),
-                    })
-                }),
+                chat_history,
                 documents: vec![],
                 tools: tool_defs,
                 temperature,
@@ -171,6 +163,7 @@ where
                 tool_choice: None,
                 additional_params: None,
                 output_schema: None,
+                record_telemetry_content: false,
             };
 
             let resp = match model.completion(request).await {
@@ -195,7 +188,7 @@ where
                 }
             };
 
-            let choice: Vec<rig::completion::message::AssistantContent> = resp.choice.into_iter().collect();
+            let choice = resp.choice.clone();
             let mut pi_contents = Vec::new();
             for c in choice {
                 match c {
@@ -205,7 +198,7 @@ where
                     rig::completion::message::AssistantContent::ToolCall(tc) => {
                         pi_contents.push(AssistantContent::ToolCall(AgentToolCall {
                             content_type: "toolCall".into(),
-                            id: tc.id.clone(),
+                            id: tc.id.to_string(),
                             name: tc.function.name.clone(),
                             arguments: tc.function.arguments.clone(),
                             thought_signature: None,
@@ -230,14 +223,14 @@ where
                 provider: pi_model.provider.clone(),
                 model: pi_model.id.clone(),
                 response_model: resp.message_id.clone(),
-                response_id: resp.message_id.clone(),
+                response_id: resp.response_id.clone(),
                 usage: Usage {
                     input: resp.usage.input_tokens as u64,
                     output: resp.usage.output_tokens as u64,
-                    cache_read: 0,
-                    cache_write: 0,
+                    cache_read: resp.usage.cached_input_tokens as u64,
+                    cache_write: resp.usage.cache_creation_input_tokens as u64,
                     cache_write_1h: None,
-                    reasoning: None,
+                    reasoning: if resp.usage.reasoning_tokens > 0 { Some(resp.usage.reasoning_tokens as u64) } else { None },
                     total_tokens: resp.usage.total_tokens as u64,
                     cost: UsageCost::default(),
                 },
@@ -269,11 +262,7 @@ fn transcode_messages_for_rig(msgs: &[Message]) -> Vec<rig::completion::Message>
                         .collect::<Vec<_>>()
                         .join("\n"),
                 };
-                out.push(rig::completion::Message::User {
-                    content: OneOrMany::one(rig::completion::message::UserContent::Text(
-                        rig::completion::message::Text::new(text),
-                    )),
-                });
+                out.push(rig::completion::Message::user(text));
             }
             Message::Assistant(a) => {
                 let mut contents = Vec::new();
@@ -285,14 +274,10 @@ fn transcode_messages_for_rig(msgs: &[Message]) -> Vec<rig::completion::Message>
                             ));
                         }
                         AssistantContent::ToolCall(tc) => {
-                            contents.push(rig::completion::message::AssistantContent::ToolCall(
-                                rig::completion::message::ToolCall::new(
-                                    tc.id.clone(),
-                                    rig::completion::message::ToolFunction {
-                                        name: tc.name.clone(),
-                                        arguments: tc.arguments.clone(),
-                                    },
-                                ),
+                            contents.push(rig::completion::message::AssistantContent::tool_call(
+                                tc.id.clone(),
+                                tc.name.clone(),
+                                tc.arguments.clone(),
                             ));
                         }
                         _ => {}
@@ -301,11 +286,7 @@ fn transcode_messages_for_rig(msgs: &[Message]) -> Vec<rig::completion::Message>
                 if !contents.is_empty() {
                     out.push(rig::completion::Message::Assistant {
                         id: None,
-                        content: OneOrMany::many(contents).unwrap_or_else(|_| {
-                            OneOrMany::one(rig::completion::message::AssistantContent::Text(
-                                rig::completion::message::Text::new(""),
-                            ))
-                        }),
+                        content: contents,
                     });
                 }
             }
@@ -320,15 +301,11 @@ fn transcode_messages_for_rig(msgs: &[Message]) -> Vec<rig::completion::Message>
                     .collect::<Vec<_>>()
                     .join("\n");
                 out.push(rig::completion::Message::User {
-                    content: OneOrMany::one(rig::completion::message::UserContent::ToolResult(
-                        rig::completion::message::ToolResult {
-                            id: tr.tool_call_id.clone(),
-                            call_id: None,
-                            content: OneOrMany::one(rig::completion::message::ToolResultContent::Text(
-                                rig::completion::message::Text::new(text),
-                            )),
-                        },
-                    )),
+                    content: vec![rig::completion::message::UserContent::tool_result(
+                        tr.tool_call_id.clone(),
+                        tr.tool_name.clone(),
+                        vec![rig::completion::message::ToolResultContent::text(text)],
+                    )],
                 });
             }
         }
