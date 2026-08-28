@@ -94,8 +94,13 @@ async fn main() -> Result<()> {
     }
 
     if prompt.trim_start().starts_with('/') {
-        if let Some(out) = tca_tui::slash::dispatch_slash_cli(&prompt, &skills) {
-            println!("{}", out);
+        if let Some(action) = tca_tui::slash::dispatch_slash_cli(&prompt, &skills) {
+            match action {
+                tca_tui::slash::SlashAction::Clear => println!("(clear)"),
+                tca_tui::slash::SlashAction::Quit => println!("(quit)"),
+                tca_tui::slash::SlashAction::NewSession => println!("(new session)"),
+                tca_tui::slash::SlashAction::Message(msg) => println!("{}", msg),
+            }
             return Ok(());
         }
     }

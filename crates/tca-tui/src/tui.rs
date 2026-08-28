@@ -215,11 +215,15 @@ async fn run_loop_pi_shared<B: ratatui::backend::Backend>(
         if let Some(popped) = pending {
             messages.push(format!("> {}", popped));
             if popped.starts_with('/') {
-                if let Some(out) = crate::slash::dispatch_slash_cli(&popped, &*skills) {
-                    if out == "__CLEAR__" {
-                        messages.clear();
-                    } else {
-                        messages.push(out);
+                if let Some(action) = crate::slash::dispatch_slash_cli(&popped, &*skills) {
+                    match action {
+                        crate::slash::SlashAction::Clear => messages.clear(),
+                        crate::slash::SlashAction::Quit => break,
+                        crate::slash::SlashAction::NewSession => {
+                            messages.clear();
+                            messages.push("New session started — history cleared (pi parity: SessionHost::new_session)".into());
+                        }
+                        crate::slash::SlashAction::Message(msg) => messages.push(msg),
                     }
                 } else {
                     messages.push(format!("Unknown slash: {} — type /help", popped));
