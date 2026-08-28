@@ -110,7 +110,7 @@ async fn run_loop_pi<B: ratatui::backend::Backend>(
 
     loop {
         terminal
-            .draw(|f| draw_ui_pi(f, editor, messages))
+            .draw(|f| draw_ui_pi(f, editor, messages, u16::MAX))
             .map_err(|e| anyhow::anyhow!("draw failed: {e:?}"))?;
 
         if event::poll(std::time::Duration::from_millis(100))? {
@@ -145,7 +145,7 @@ async fn run_loop_pi<B: ratatui::backend::Backend>(
                                         messages.push(format!("Unknown slash: {}", popped));
                                     } else {
                                         messages.push("🤖 思考中...".to_string());
-                                        let _ = terminal.draw(|f| draw_ui_pi(f, editor, messages));
+                                        let _ = terminal.draw(|f| draw_ui_pi(f, editor, messages, u16::MAX));
                                         let reply = handler(popped.clone()).await;
                                         messages.pop();
                                         messages.push(format!("🤖 {}", reply));
@@ -181,26 +181,87 @@ async fn run_loop_pi_shared<B: ratatui::backend::Backend>(
 ) -> Result<()> {
     use pi_tui::component::{Component, UiEvent};
 
+    let mut scroll: u16 = u16::MAX; // top offset: 0=top, MAX=bottom (auto-follow)
+    let mut auto_scroll = true;
+    let mut last_messages_len = messages.len();
+
     loop {
+        // Auto-scroll to bottom when new messages arrive and auto_scroll is on
+        if messages.len() != last_messages_len && auto_scroll {
+            scroll = u16::MAX;
+            last_messages_len = messages.len();
+        } else if messages.len() != last_messages_len {
+            last_messages_len = messages.len();
+        }
+
         terminal
-            .draw(|f| draw_ui_pi(f, editor, messages))
+            .draw(|f| draw_ui_pi(f, editor, messages, scroll))
             .map_err(|e| anyhow::anyhow!("draw failed: {e:?}"))?;
 
         // Poll input with timeout so we can also drain the on_submit queue when no key is pressed
         let has_event = event::poll(std::time::Duration::from_millis(100))?;
         if has_event {
-            if let Event::Key(key) = event::read()? {
-                if key.kind != KeyEventKind::Press {
-                    // still drain queue below
-                } else if key.code == KeyCode::Char('c') && key.modifiers.contains(crossterm::event::KeyModifiers::CONTROL) {
-                    break;
-                } else if key.code == KeyCode::Esc {
-                    clear_editor(editor);
-                } else {
-                    let ui_event = UiEvent::Key(key);
-                    // Editor handles Enter as "tui.input.submit" → on_submit → queue.push, returns Render
-                    let _ = editor.handle_event(&ui_event);
+            match event::read()? {
+                Event::Key(key) => {
+                    if key.kind != KeyEventKind::Press {
+                        // still drain queue below
+                    } else if key.code == KeyCode::Char('c') && key.modifiers.contains(crossterm::event::KeyModifiers::CONTROL) {
+                        break;
+                    } else if key.code == KeyCode::Esc {
+                        clear_editor(editor);
+                    } else if matches!(key.code, KeyCode::PageUp) || (key.code == KeyCode::Up && key.modifiers.contains(crossterm::event::KeyModifiers::CONTROL)) {
+                        // Manual scroll up (towards older) — decrease top offset
+                        auto_scroll = false;
+                        scroll = scroll.saturating_sub(5);
+                    } else if matches!(key.code, KeyCode::PageDown) || (key.code == KeyCode::Down && key.modifiers.contains(crossterm::event::KeyModifiers::CONTROL)) {
+                        // Scroll down (towards newer)
+                        let new_scroll = scroll.saturating_add(5);
+                        // Clamp to MAX; if we hit bottom, re-enable auto-scroll
+                        if new_scroll == u16::MAX || new_scroll > scroll {
+                            // Check if we are near bottom (within 5)
+                            // We can't know max, but if we were at MAX, stay at MAX
+                            scroll = new_scroll;
+                            // Heuristic: if scroll was MAX, stay MAX and auto_scroll true
+                            if scroll == u16::MAX {
+                                auto_scroll = true;
+                            }
+                        } else {
+                            scroll = new_scroll;
+                        }
+                    } else if key.code == KeyCode::End {
+                        scroll = u16::MAX;
+                        auto_scroll = true;
+                    } else if key.code == KeyCode::Home {
+                        auto_scroll = false;
+                        scroll = 0;
+                    } else {
+                        let ui_event = UiEvent::Key(key);
+                        // Editor handles Enter as "tui.input.submit" → on_submit → queue.push, returns Render
+                        let _ = editor.handle_event(&ui_event);
+                        // Any typing resets to auto-scroll? No, keep manual until explicit End
+                    }
                 }
+                Event::Mouse(me) => {
+                    use crossterm::event::MouseEventKind;
+                    match me.kind {
+                        MouseEventKind::ScrollUp => {
+                            auto_scroll = false;
+                            scroll = scroll.saturating_sub(3);
+                        }
+                        MouseEventKind::ScrollDown => {
+                            let ns = scroll.saturating_add(3);
+                            scroll = ns;
+                            if scroll == u16::MAX {
+                                auto_scroll = true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Event::Resize(_, _) => {
+                    // On resize, keep auto-scroll if it was on (will clamp next draw)
+                }
+                _ => {}
             }
         }
 
@@ -230,7 +291,7 @@ async fn run_loop_pi_shared<B: ratatui::backend::Backend>(
                 }
             } else {
                 messages.push("🤖 思考中...".to_string());
-                let _ = terminal.draw(|f| draw_ui_pi(f, editor, messages));
+                let _ = terminal.draw(|f| draw_ui_pi(f, editor, messages, scroll));
                 let reply = handler(popped.clone()).await;
                 messages.pop();
                 // reply already contains 💭/🔧/→ trace from handler
@@ -252,7 +313,7 @@ fn clear_editor(editor: &mut Editor) {
     editor.set_text("");
 }
 
-fn draw_ui_pi(f: &mut ratatui::Frame, editor: &Editor, messages: &[String]) {
+fn draw_ui_pi(f: &mut ratatui::Frame, editor: &Editor, messages: &[String], scroll: u16) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Length(1), Constraint::Min(5), Constraint::Length(3)])
@@ -261,18 +322,17 @@ fn draw_ui_pi(f: &mut ratatui::Frame, editor: &Editor, messages: &[String]) {
     // Header — borderless, dim, like pi_interactive header
     let header = Paragraph::new(Line::from(vec![
         Span::styled(" tiny-code-agent ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-        Span::styled(format!("· {} tools ", messages.len()), Style::default().fg(Color::DarkGray)),
-        Span::styled("· Enter to send · Ctrl+C quit ", Style::default().fg(Color::DarkGray)),
+        Span::styled(format!("· {} msgs ", messages.len()), Style::default().fg(Color::DarkGray)),
+        Span::styled("· Enter to send · PgUp/PgDn scroll · Ctrl+C quit ", Style::default().fg(Color::DarkGray)),
     ]));
     f.render_widget(header, chunks[0]);
     // Messages — borderless, wrap, handle embedded newlines (e.g. /help)
-    // Join messages with "\n" then let Text split on newlines; each message stays distinct
     let joined = messages.join("\n");
     let text = ratatui::text::Text::from(joined);
     let messages_widget = Paragraph::new(text)
         .wrap(Wrap { trim: false })
-        .style(Style::default());
-    f.render_widget(messages_widget, chunks[1]);
+        .style(Style::default())
+        .scroll((scroll, 0));
 
     let input_text = editor.get_text();
     // Input — borderless, no Borders::ALL (user dislikes borders)
