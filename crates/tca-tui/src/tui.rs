@@ -13,9 +13,9 @@ use ratatui::{
     Terminal,
     backend::CrosstermBackend,
     layout::{Constraint, Direction, Layout},
-    style::{Color, Style},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph, Wrap},
+    widgets::{Paragraph, Wrap},
 };
 use rig::client::{CompletionClient, ProviderClient};
 use tokio::sync::Mutex;
@@ -245,35 +245,38 @@ fn clear_editor(editor: &mut Editor) {
 fn draw_ui_pi(f: &mut ratatui::Frame, editor: &Editor, messages: &[String]) {
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(5), Constraint::Length(3)])
+        .constraints([Constraint::Length(1), Constraint::Min(5), Constraint::Length(3)])
         .split(f.area());
 
+    // Header — borderless, dim, like pi_interactive header
     let header = Paragraph::new(Line::from(vec![
-        Span::styled(" Tiny Code Agent — pi-tui ", Style::default().fg(Color::Cyan)),
-        Span::raw("— pi-oxidized clone, agent-core delegated"),
-    ]))
-    .block(Block::default().borders(Borders::ALL));
+        Span::styled(" tiny-code-agent ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+        Span::styled(format!("· {} tools ", messages.len()), Style::default().fg(Color::DarkGray)),
+        Span::styled("· Enter to send · Ctrl+C quit ", Style::default().fg(Color::DarkGray)),
+    ]));
     f.render_widget(header, chunks[0]);
-
+    // Messages — borderless, wrap
     let text: Vec<Line> = messages.iter().map(|m| Line::from(m.as_str())).collect();
     let messages_widget = Paragraph::new(text)
-        .block(Block::default().borders(Borders::ALL).title("Messages (pi-tui)"))
-        .wrap(Wrap { trim: false });
+        .wrap(Wrap { trim: false })
+        .style(Style::default());
     f.render_widget(messages_widget, chunks[1]);
 
     let input_text = editor.get_text();
-    let input_line = Line::from(vec![Span::raw("> "), Span::raw(input_text)]);
+    // Input — borderless, no Borders::ALL (user dislikes borders)
+    let input_line = Line::from(vec![
+        Span::styled("› ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+        Span::raw(input_text),
+    ]);
     let input_widget = Paragraph::new(input_line)
-        .block(Block::default().borders(Borders::ALL).title("Input (Enter to send, pi_tui)"))
         .style(Style::default().fg(Color::Yellow));
     f.render_widget(input_widget, chunks[2]);
 
-    // Set cursor position based on editor's cursor (approximate)
+    // Set cursor position — borderless, so no +1 border offset
     let (cursor_line, cursor_col) = editor.get_cursor();
-    // For simplicity, place cursor at end of input line (pi_tui Editor handles grapheme correctly)
     let input_area = chunks[2];
-    let cursor_x = input_area.x + 2 + cursor_col as u16;
-    let cursor_y = input_area.y + 1 + cursor_line as u16;
+    let cursor_x = input_area.x + 2 + cursor_col as u16; // 2 = "› " width
+    let cursor_y = input_area.y + cursor_line as u16;
     let cx = cursor_x.min(input_area.x + input_area.width - 1);
     let cy = cursor_y.min(input_area.y + input_area.height - 1);
     f.set_cursor_position((cx, cy));
@@ -343,25 +346,100 @@ async fn build_agent_handler(
             Arc::new(move |prompt: String| {
                 let agent = Arc::clone(&agent);
                 let model_id = model_id_for_handler.clone();
+                let prompt_clone = prompt.clone();
                 Box::pin(async move {
                     let mut g = agent.lock().await;
                     match g.prompt(prompt).await {
                         Ok(()) => {
                             let state = g.state();
-                            let mut last_text: Option<String> = None;
-                            for msg in state.messages.iter().rev() {
-                                if let tca_agent_core::types::AgentMessage::Assistant(a) = msg {
-                                    let t = a.content.iter().filter_map(|c| match c {
-                                        tca_agent_core::types::AssistantContent::Text { text, .. } => Some(text.clone()),
-                                        _ => None,
-                                    }).collect::<Vec<_>>().join("\n");
-                                    if !t.trim().is_empty() {
-                                        last_text = Some(t);
+                            // Collect in order: thinking (💭), tool calls (🔧), tool results (→), text
+                            // Show full trace, not just last Text — user reported missing thinking/tool display
+                            let mut out_lines: Vec<String> = Vec::new();
+                            // Find the index of the last user message we just sent (the prompt)
+                            // and render everything after it; fallback to last 8 messages if not found
+                            let mut start = 0;
+                            for (i, m) in state.messages.iter().enumerate().rev() {
+                                if let tca_agent_core::types::AgentMessage::User(u) = m {
+                                    let txt = match &u.content {
+                                        tca_agent_core::types::UserMessageContent::Text(s) => s.clone(),
+                                        tca_agent_core::types::UserMessageContent::Blocks(b) => b.iter().map(|bb| match bb {
+                                            tca_agent_core::types::UserContentBlock::Text { text } => text.clone(),
+                                            _ => String::new(),
+                                        }).collect::<Vec<_>>().join("\n"),
+                                    };
+                                    if txt.trim() == prompt_clone.trim() {
+                                        start = i + 1;
                                         break;
                                     }
                                 }
                             }
-                            last_text.unwrap_or_else(|| "（无回复内容）".to_string())
+                            let recent = if start < state.messages.len() && state.messages.len() - start <= 12 {
+                                &state.messages[start..]
+                            } else {
+                                // fallback: last 8 messages
+                                let s = state.messages.len().saturating_sub(8);
+                                &state.messages[s..]
+                            };
+                            for msg in recent {
+                                match msg {
+                                    tca_agent_core::types::AgentMessage::Assistant(a) => {
+                                        for c in &a.content {
+                                            match c {
+                                                tca_agent_core::types::AssistantContent::Text { text, .. } => {
+                                                    if !text.trim().is_empty() {
+                                                        out_lines.push(text.clone());
+                                                    }
+                                                }
+                                                tca_agent_core::types::AssistantContent::Thinking { thinking, .. } => {
+                                                    if !thinking.trim().is_empty() {
+                                                        // pi_interactive shows thinking as italic dim block
+                                                        for line in thinking.lines() {
+                                                            out_lines.push(format!("💭 {}", line));
+                                                        }
+                                                    }
+                                                }
+                                                tca_agent_core::types::AssistantContent::ToolCall(tc) => {
+                                                    out_lines.push(format!("🔧 {} {}", tc.name, tc.arguments));
+                                                }
+                                            }
+                                        }
+                                    }
+                                    tca_agent_core::types::AgentMessage::ToolResult(tr) => {
+                                        let txt = tr.content.iter().filter_map(|cc| match cc {
+                                            tca_agent_core::types::ToolResultContent::Text { text } => Some(text.clone()),
+                                            _ => None,
+                                        }).collect::<Vec<_>>().join("\n");
+                                        let preview = txt.lines().take(12).collect::<Vec<_>>().join("\n");
+                                        let icon = if tr.is_error { "❌" } else { "→" };
+                                        out_lines.push(format!("{} {}: {}", icon, tr.tool_name, if preview.is_empty() { "(no output)".to_string() } else { preview }));
+                                        if txt.lines().count() > 12 {
+                                            out_lines.push(format!("  … +{} more lines", txt.lines().count() - 12));
+                                        }
+                                    }
+                                    tca_agent_core::types::AgentMessage::User(_) => {}
+                                    _ => {}
+                                }
+                            }
+                            if out_lines.is_empty() {
+                                // Fallback to last assistant text if no recent trace
+                                for msg in state.messages.iter().rev() {
+                                    if let tca_agent_core::types::AgentMessage::Assistant(a) = msg {
+                                        let t = a.content.iter().filter_map(|c| match c {
+                                            tca_agent_core::types::AssistantContent::Text { text, .. } => Some(text.clone()),
+                                            _ => None,
+                                        }).collect::<Vec<_>>().join("\n");
+                                        if !t.trim().is_empty() {
+                                            out_lines.push(t);
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            if out_lines.is_empty() {
+                                "（无回复内容）".to_string()
+                            } else {
+                                out_lines.join("\n")
+                            }
                         }
                         Err(e) => format!("Agent 错误: {e}\n[model={model_id}]"),
                     }
