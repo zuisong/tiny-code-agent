@@ -7,6 +7,17 @@ use dotenvy::dotenv;
 mod config;
 mod utils;
 
+use tracing_subscriber::filter::EnvFilter;
+
+fn init_tracing() {
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("tca_tui=debug"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .try_init();
+}
+
 use tca_harness::skills::SkillRegistry;
 use tca_harness::state::HarnessState;
 use tca_harness::permissions::PermissionPolicy;
@@ -14,6 +25,7 @@ use tca_harness::permissions::PermissionPolicy;
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
+    init_tracing();
 
     // --help handling must succeed even with dummy key (verification)
     if args.iter().any(|a| a == "--help" || a == "-h" || a == "help") {
@@ -126,7 +138,7 @@ async fn run_tui_with_harness(
     initial_prompt: String,
 ) -> Result<()> {
     // Delegate to real tui crate - now with proper harness wiring and loop (not stub)
-    tca_tui::run_tui_pi(preamble, toolset, (*skills).clone(), cfg.model.clone(), initial_prompt).await
+    tca_tui::run_repl_pi(preamble, toolset, (*skills).clone(), cfg.model.clone(), initial_prompt).await
 }
 
 fn print_help() {

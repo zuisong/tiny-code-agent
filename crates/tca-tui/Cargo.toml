@@ -10,17 +10,10 @@ tca-harness = { path = "../tca-harness" }
 tca-session = { path = "../tca-session" }
 futures.workspace = true
 anyhow.workspace = true
-console.workspace = true
-crossterm.workspace = true
-dialoguer.workspace = true
-ratatui = { workspace = true, features = ["crossterm"] }
-ratatui-textarea = "0.8"
-pulldown-cmark = "0.13"
-smol = "2"
+dialoguer = { workspace = true, features = ["fuzzy-select", "completion"] }
 rig.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 toml.workspace = true
-unicode-width.workspace = true
-pi-tui = { package = "pi-oxidized-tui", path = "../pi-tui-vendored" }
+tracing.workspace = true

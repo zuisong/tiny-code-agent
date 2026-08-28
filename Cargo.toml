@@ -26,4 +26,6 @@ similar = "3.2"
 thiserror = "2.0"
 tokio = { version = "1.48", features = ["full"] }
 toml = "1.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 unicode-width = "0.2.0"
