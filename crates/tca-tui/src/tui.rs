@@ -261,8 +261,10 @@ fn draw_ui_pi(f: &mut ratatui::Frame, editor: &Editor, messages: &[String]) {
         Span::styled("· Enter to send · Ctrl+C quit ", Style::default().fg(Color::DarkGray)),
     ]));
     f.render_widget(header, chunks[0]);
-    // Messages — borderless, wrap
-    let text: Vec<Line> = messages.iter().map(|m| Line::from(m.as_str())).collect();
+    // Messages — borderless, wrap, handle embedded newlines (e.g. /help)
+    // Join messages with "\n" then let Text split on newlines; each message stays distinct
+    let joined = messages.join("\n");
+    let text = ratatui::text::Text::from(joined);
     let messages_widget = Paragraph::new(text)
         .wrap(Wrap { trim: false })
         .style(Style::default());
