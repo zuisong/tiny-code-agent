@@ -327,12 +327,13 @@ fn draw_ui_pi(f: &mut ratatui::Frame, editor: &Editor, messages: &[String], scro
     ]));
     f.render_widget(header, chunks[0]);
     // Messages — borderless, wrap, handle embedded newlines (e.g. /help)
+    // For now, ignore scroll to ensure messages appear (was hidden by MAX offset)
+    let _ = scroll;
     let joined = messages.join("\n");
     let text = ratatui::text::Text::from(joined);
     let messages_widget = Paragraph::new(text)
         .wrap(Wrap { trim: false })
-        .style(Style::default())
-        .scroll((scroll, 0));
+        .style(Style::default());
 
     let input_text = editor.get_text();
     // Input — borderless, no Borders::ALL (user dislikes borders)
