@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 use tca_agent_core::types::{AbortSignal, AgentTool, AgentToolResult, AgentToolUpdateCallback, ToolResultContent};
 
-use crate::error::{AgentError, json_schema_for};
+use crate::error::AgentError;
 use crate::state::HarnessState as AgentState;
 use crate::tools::edit_diff::{apply_edits_to_normalized_content, detect_line_ending, normalize_to_lf, restore_line_endings, strip_bom, Edit};
 use crate::tools::file_mutation::with_file_mutation_queue;
@@ -15,7 +14,7 @@ use crate::tools::truncate::{truncate_head, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES
 
 // ---------- Read ----------
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct ReadFileArgs {
     pub path: String,
     pub offset: Option<usize>,
@@ -27,7 +26,15 @@ pub fn create_read_tool(state: Arc<AgentState>) -> AgentTool {
         name: "read".into(),
         label: "read".into(),
         description: format!("Read the contents of a file. Supports text files and images. Output is truncated to {} lines or {}KB. Use offset/limit for large files.", DEFAULT_MAX_LINES, DEFAULT_MAX_BYTES / 1024),
-        parameters: json_schema_for::<ReadFileArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Path to the file" },
+                "offset": { "type": "integer", "description": "Line to start reading from (1-indexed)" },
+                "limit": { "type": "integer", "description": "Max lines to read" }
+            },
+            "required": ["path"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,
@@ -99,7 +106,7 @@ pub fn create_read_alias_tool(state: Arc<AgentState>) -> AgentTool {
 
 // ---------- Write ----------
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct WriteFileArgs {
     pub path: String,
     pub content: String,
@@ -110,7 +117,14 @@ pub fn create_write_tool(state: Arc<AgentState>) -> AgentTool {
         name: "write".into(),
         label: "write".into(),
         description: "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories.".into(),
-        parameters: json_schema_for::<WriteFileArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Path to the file" },
+                "content": { "type": "string", "description": "Full file contents" }
+            },
+            "required": ["path", "content"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,
@@ -157,18 +171,18 @@ pub fn create_write_alias_tool(state: Arc<AgentState>) -> AgentTool {
 
 // ---------- Edit ----------
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct EditFileArgs {
     pub path: String,
     pub edits: Option<Vec<EditArgs>>,
-    #[serde(default, alias = "oldText")]
+    #[serde(default, rename = "oldText", alias = "old_text")]
     pub old_text: Option<String>,
-    #[serde(default, alias = "newText")]
+    #[serde(default, rename = "newText", alias = "new_text")]
     pub new_text: Option<String>,
     pub occurrence: Option<usize>,
 }
 
-#[derive(Debug, Deserialize, JsonSchema, Clone)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct EditArgs {
     #[serde(rename = "oldText", alias = "old_text")]
     pub old_text: String,
@@ -181,7 +195,28 @@ pub fn create_edit_tool(state: Arc<AgentState>) -> AgentTool {
         name: "edit".into(),
         label: "edit".into(),
         description: "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file.".into(),
-        parameters: json_schema_for::<EditFileArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Path to the file" },
+                "edits": {
+                    "type": "array",
+                    "description": "List of edits",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "oldText": { "type": "string" },
+                            "newText": { "type": "string" }
+                        },
+                        "required": ["oldText", "newText"]
+                    }
+                },
+                "oldText": { "type": "string", "description": "Old text to replace" },
+                "newText": { "type": "string", "description": "New text" },
+                "occurrence": { "type": "integer", "description": "Occurrence index" }
+            },
+            "required": ["path"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,
@@ -276,7 +311,7 @@ pub fn create_edit_alias_tool(state: Arc<AgentState>) -> AgentTool {
 
 // ---------- Delete / CreateDirectory / Move ----------
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct DeleteFileArgs {
     pub path: String,
 }
@@ -286,7 +321,11 @@ pub fn create_delete_tool(state: Arc<AgentState>) -> AgentTool {
         name: "delete_file".into(),
         label: "delete_file".into(),
         description: "Delete a file or empty directory.".into(),
-        parameters: json_schema_for::<DeleteFileArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": { "path": { "type": "string", "description": "Path to the file" } },
+            "required": ["path"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,
@@ -317,7 +356,7 @@ pub fn create_delete_tool(state: Arc<AgentState>) -> AgentTool {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct CreateDirectoryArgs {
     pub path: String,
 }
@@ -327,7 +366,11 @@ pub fn create_directory_tool(state: Arc<AgentState>) -> AgentTool {
         name: "create_directory".into(),
         label: "create_directory".into(),
         description: "Create a directory, including parent directories.".into(),
-        parameters: json_schema_for::<CreateDirectoryArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": { "path": { "type": "string", "description": "Path to the directory" } },
+            "required": ["path"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,
@@ -353,7 +396,7 @@ pub fn create_directory_tool(state: Arc<AgentState>) -> AgentTool {
     }
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct MoveFileArgs {
     pub source: String,
     pub destination: String,
@@ -364,7 +407,14 @@ pub fn create_move_tool(state: Arc<AgentState>) -> AgentTool {
         name: "move_file".into(),
         label: "move_file".into(),
         description: "Move or rename a file or directory.".into(),
-        parameters: json_schema_for::<MoveFileArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "source": { "type": "string", "description": "Source path" },
+                "destination": { "type": "string", "description": "Destination path" }
+            },
+            "required": ["source", "destination"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,

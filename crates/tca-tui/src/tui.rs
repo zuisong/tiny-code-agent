@@ -55,29 +55,40 @@ pub async fn run_tui_pi(
 
     // pi-tui Editor for unicode-correct input (handles CJK, graphemes, paste)
     let mut editor = Editor::new(&EditorTheme::default(), &EditorOptions::default());
-    if !initial_prompt.is_empty() {
-        // pi_tui EditorState is lines-based; set text via Editor API
-        // Use insert string at cursor 0
-        for ch in initial_prompt.chars() {
-            // Simulate typing into editor - use editor's internal handling via key events would be complex,
-            // so we directly set via EditorState if available. Fallback: use editor's text insertion via synthetic event.
-            // For now, we store initial_prompt as pending and let user edit.
-        }
-        // Store initial prompt as first message if provided
+    let queue_shared: Arc<std::sync::Mutex<PromptQueue>> = Arc::new(std::sync::Mutex::new(PromptQueue::new()));
+    // Wire Editor submit (Enter) → queue; Enter is consumed by Editor as "tui.input.submit" and
+    // calls on_submit, not returned as Ignored — previous run_loop checked Ignored+Enter and never fired.
+    {
+        let q = Arc::clone(&queue_shared);
+        editor.on_submit = Some(Box::new(move |text: String| {
+            let trimmed = text.trim().to_string();
+            if !trimmed.is_empty() {
+                if let Ok(mut qq) = q.lock() {
+                    qq.push(trimmed);
+                }
+            }
+        }));
     }
-    let mut queue = PromptQueue::new();
+    if !initial_prompt.is_empty() {
+        // Keep initial prompt visible; actual text is enqueued via on_submit, here we enqueue directly
+        for ch in initial_prompt.chars() {
+            // no-op, editor text is set via paste below if needed
+        }
+    }
     let mut messages: Vec<String> = vec![
         format!("🤖 Tiny Code Agent — pi-tui (tools: {}, preamble: {})", toolset.len(), preamble.len()),
         "Press Enter to send, Ctrl-C to quit, /help for commands".into(),
     ];
     if !initial_prompt.is_empty() {
         messages.push(format!("> {}", initial_prompt));
-        queue.push(initial_prompt.clone());
+        if let Ok(mut qq) = queue_shared.lock() {
+            qq.push(initial_prompt.clone());
+        }
     }
 
     let handler = build_agent_handler(preamble.clone(), toolset.clone(), cfg_model.clone()).await;
 
-    let res = run_loop_pi(&mut terminal, &mut editor, &mut queue, &mut messages, &handler).await;
+    let res = run_loop_pi_shared(&mut terminal, &mut editor, Arc::clone(&queue_shared), &mut messages, &handler).await;
 
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
@@ -152,6 +163,71 @@ async fn run_loop_pi<B: ratatui::backend::Backend>(
                         // Editor handled the key (typing, navigation), just continue to next draw
                     }
                 }
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn run_loop_pi_shared<B: ratatui::backend::Backend>(
+    terminal: &mut Terminal<B>,
+    editor: &mut Editor,
+    queue: Arc<std::sync::Mutex<PromptQueue>>,
+    messages: &mut Vec<String>,
+    handler: &PromptHandler,
+) -> Result<()> {
+    use pi_tui::component::{Component, UiEvent};
+
+    loop {
+        terminal
+            .draw(|f| draw_ui_pi(f, editor, messages))
+            .map_err(|e| anyhow::anyhow!("draw failed: {e:?}"))?;
+
+        // Poll input with timeout so we can also drain the on_submit queue when no key is pressed
+        let has_event = event::poll(std::time::Duration::from_millis(100))?;
+        if has_event {
+            if let Event::Key(key) = event::read()? {
+                if key.kind != KeyEventKind::Press {
+                    // still drain queue below
+                } else if key.code == KeyCode::Char('c') && key.modifiers.contains(crossterm::event::KeyModifiers::CONTROL) {
+                    break;
+                } else if key.code == KeyCode::Esc {
+                    clear_editor(editor);
+                } else {
+                    let ui_event = UiEvent::Key(key);
+                    // Editor handles Enter as "tui.input.submit" → on_submit → queue.push, returns Render
+                    let _ = editor.handle_event(&ui_event);
+                }
+            }
+        }
+
+        // Drain on_submit queue (Enter → submit_value → on_submit)
+        let pending = {
+            if let Ok(mut qq) = queue.lock() {
+                qq.pop()
+            } else {
+                None
+            }
+        };
+        if let Some(popped) = pending {
+            messages.push(format!("> {}", popped));
+            if popped == "/help" {
+                messages.push("Commands: /help, /skills, /clear, /tools".into());
+            } else if popped == "/clear" {
+                messages.clear();
+            } else if popped == "/tools" {
+                messages.push("Tools: (via agent-core)".into());
+            } else if popped.starts_with('/') {
+                messages.push(format!("Unknown slash: {}", popped));
+            } else {
+                messages.push("🤖 思考中...".to_string());
+                let _ = terminal.draw(|f| draw_ui_pi(f, editor, messages));
+                let reply = handler(popped.clone()).await;
+                messages.pop();
+                messages.push(format!("🤖 {}", reply));
+            }
+            if messages.len() > 200 {
+                messages.drain(0..messages.len() - 200);
             }
         }
     }

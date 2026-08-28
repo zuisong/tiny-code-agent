@@ -1,16 +1,15 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 use tca_agent_core::types::{AbortSignal, AgentTool, AgentToolResult, AgentToolUpdateCallback, ToolResultContent};
 
-use crate::error::{AgentError, json_schema_for};
+use crate::error::AgentError;
 use crate::state::HarnessState as AgentState;
 use crate::utils::safe_path;
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct ListFilesArgs {
     pub path: Option<String>,
     pub recursive: Option<bool>,
@@ -21,7 +20,13 @@ pub fn create_list_tool(state: Arc<AgentState>) -> AgentTool {
         name: "list_files".into(),
         label: "list_files".into(),
         description: "List files and directories in the workspace. Can list recursively.".into(),
-        parameters: json_schema_for::<ListFilesArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": { "type": "string", "description": "Directory to list" },
+                "recursive": { "type": "boolean", "description": "Whether to list recursively" }
+            }
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,
@@ -106,7 +111,7 @@ fn visit_recursive(root: &std::path::Path, current: &std::path::Path, out: &mut 
     Ok(())
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct SearchFilesArgs {
     pub pattern: String,
     pub path: Option<String>,
@@ -118,7 +123,15 @@ pub fn create_search_tool(state: Arc<AgentState>) -> AgentTool {
         name: "search_files".into(),
         label: "search_files".into(),
         description: "Search for a pattern in files within the workspace.".into(),
-        parameters: json_schema_for::<SearchFilesArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "pattern": { "type": "string", "description": "Pattern to search for" },
+                "path": { "type": "string", "description": "Directory to search" },
+                "recursive": { "type": "boolean", "description": "Whether to search recursively" }
+            },
+            "required": ["pattern"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,

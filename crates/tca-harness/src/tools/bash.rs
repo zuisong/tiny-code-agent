@@ -1,18 +1,17 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use schemars::JsonSchema;
 use serde::Deserialize;
 use tokio::process::Command;
 
 use tca_agent_core::types::{AbortSignal, AgentTool, AgentToolResult, AgentToolUpdateCallback, ToolResultContent};
 
-use crate::error::{AgentError, json_schema_for};
+use crate::error::AgentError;
 use crate::state::HarnessState as AgentState;
 use crate::permissions::{PermissionPolicy, ToolPermission};
 use crate::tools::truncate::{format_size, truncate_tail, DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES};
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct BashArgs {
     /// Bash command to execute
     pub command: String,
@@ -27,7 +26,14 @@ pub fn create_bash_tool(state: Arc<AgentState>, policy: Option<Arc<PermissionPol
         name: "bash".into(),
         label: "bash".into(),
         description: format!("Execute a bash command in the current working directory. Returns stdout and stderr. Output is truncated to last {} lines or {}KB (whichever is hit first). If truncated, full output is saved to a temp file. Optionally provide a timeout in seconds.", DEFAULT_MAX_LINES, DEFAULT_MAX_BYTES / 1024),
-        parameters: json_schema_for::<BashArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "command": { "type": "string", "description": "Shell command to execute" },
+                "timeout": { "type": "integer", "description": "Timeout in seconds (optional)" }
+            },
+            "required": ["command"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,

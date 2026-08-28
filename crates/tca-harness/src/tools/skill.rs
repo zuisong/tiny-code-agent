@@ -1,15 +1,14 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use schemars::JsonSchema;
 use serde::Deserialize;
 
 use tca_agent_core::types::{AbortSignal, AgentTool, AgentToolResult, AgentToolUpdateCallback, ToolResultContent};
 
-use crate::error::{AgentError, json_schema_for};
+use crate::error::AgentError;
 use crate::skills::SkillRegistry;
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize)]
 pub struct LoadSkillArgs {
     pub name: String,
 }
@@ -19,7 +18,11 @@ pub fn create_load_skill_tool(skills: Arc<SkillRegistry>) -> AgentTool {
         name: "load_skill".into(),
         label: "load_skill".into(),
         description: "Load a skill by name to get its full instructions on demand.".into(),
-        parameters: json_schema_for::<LoadSkillArgs>(),
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": { "name": { "type": "string", "description": "Skill name" } },
+            "required": ["name"]
+        }),
         execution_mode: None,
         executionMode: None,
         prepare_arguments: None,
