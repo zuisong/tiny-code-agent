@@ -4,6 +4,11 @@ pub struct SelectList {
     selected: usize,
 }
 
+#[derive(Debug, Clone)]
+pub struct SelectItem { pub label: String }
+#[derive(Debug, Clone)]
+pub struct SelectListTheme;
+
 impl SelectList {
     pub fn new(items: Vec<String>) -> Self {
         Self { items, selected: 0 }

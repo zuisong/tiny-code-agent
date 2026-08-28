@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/*"]
+exclude = ["crates/tca-tui/src/vendor/xai_ratatui_inline", "crates/tca-tui/src/vendor/xai_ratatui_textarea", "crates/tca-tui/src/vendor/xai_tty_utils"]
 resolver = "2"
 
 [workspace.package]
@@ -25,4 +26,4 @@ similar = "3.2"
 thiserror = "2.0"
 tokio = { version = "1.48", features = ["full"] }
 toml = "1.1"
-unicode-width = "0.1"
+unicode-width = "0.2.0"

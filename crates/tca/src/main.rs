@@ -125,14 +125,8 @@ async fn run_tui_with_harness(
     cfg: config::AgentConfig,
     initial_prompt: String,
 ) -> Result<()> {
-    // For now, delegate to stub but with proper harness wiring
-    // In a full implementation, this would call tca_tui::run_tui_pi with a rig model
-    eprintln!("TUI: preamble len {}, tools {}, skills {}, prompt '{}'", preamble.len(), toolset.len(), skills.all().len(), initial_prompt);
-    eprintln!("TUI stub: would launch ratatui alt-screen (harness wired, cfg model {})", cfg.model);
-    // Try to check if tui crate's stub would succeed (without needing crossterm directly)
-    // We delegate to tca_tui's stub which internally checks crossterm
-    // For verification, just succeed
-    Ok(())
+    // Delegate to real tui crate - now with proper harness wiring and loop (not stub)
+    tca_tui::run_tui_pi(preamble, toolset, (*skills).clone(), cfg.model.clone(), initial_prompt).await
 }
 
 fn print_help() {
