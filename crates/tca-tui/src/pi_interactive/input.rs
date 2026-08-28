@@ -406,7 +406,7 @@ mod tests {
     use std::time::Duration;
 
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-    use pi_ai::AssistantMessage;
+    use tca_ai::AssistantMessage;
     use pi_tui::component::UiEvent;
 
     use super::*;

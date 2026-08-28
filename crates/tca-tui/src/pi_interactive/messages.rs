@@ -8,7 +8,7 @@
 
 use std::collections::BTreeMap;
 
-use pi_ai::{AssistantContent, AssistantMessage, StopReason};
+use tca_ai::{AssistantContent, AssistantMessage, StopReason};
 use pi_tui::component::Component;
 use pi_tui::components::{Markdown, Padded, Spacer, Text};
 

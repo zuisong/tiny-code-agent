@@ -24,3 +24,4 @@ tokio.workspace = true
 toml.workspace = true
 unicode-width.workspace = true
 pi-tui = { package = "pi-oxidized-tui", path = "../pi-tui-vendored" }
+pi_ext = { package = "pi-oxidized-ext", path = "../pi-ext-stub" }

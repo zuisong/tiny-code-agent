@@ -180,7 +180,7 @@ fn model_status(data: &FooterData) -> String {
     };
     let status = if data.flags.reasoning {
         let level = thinking_label(data.thinking_level);
-        if data.thinking_level == pi_ai::ModelThinkingLevel::Off {
+        if data.thinking_level == tca_ai::ModelThinkingLevel::Off {
             format!("{model_name} • thinking off")
         } else {
             format!("{model_name} • {level}")
@@ -247,14 +247,14 @@ fn compose_stats_line(
 }
 
 /// Lowercase thinking-level label.
-fn thinking_label(level: pi_ai::ModelThinkingLevel) -> &'static str {
+fn thinking_label(level: tca_ai::ModelThinkingLevel) -> &'static str {
     match level {
-        pi_ai::ModelThinkingLevel::Off => "off",
-        pi_ai::ModelThinkingLevel::Minimal => "minimal",
-        pi_ai::ModelThinkingLevel::Low => "low",
-        pi_ai::ModelThinkingLevel::Medium => "medium",
-        pi_ai::ModelThinkingLevel::High => "high",
-        pi_ai::ModelThinkingLevel::Xhigh => "xhigh",
-        pi_ai::ModelThinkingLevel::Max => "max",
+        tca_ai::ModelThinkingLevel::Off => "off",
+        tca_ai::ModelThinkingLevel::Minimal => "minimal",
+        tca_ai::ModelThinkingLevel::Low => "low",
+        tca_ai::ModelThinkingLevel::Medium => "medium",
+        tca_ai::ModelThinkingLevel::High => "high",
+        tca_ai::ModelThinkingLevel::Xhigh => "xhigh",
+        tca_ai::ModelThinkingLevel::Max => "max",
     }
 }

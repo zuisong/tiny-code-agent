@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use pi_ai::{AssistantContent, AssistantMessage, StopReason, TextContent, ThinkingContent};
+use tca_ai::{AssistantContent, AssistantMessage, StopReason, TextContent, ThinkingContent};
 
 use crate::modes::interactive::footer::{format_cwd_for_footer, format_tokens};
 use crate::modes::interactive::messages::{
@@ -79,7 +79,7 @@ fn sample_footer() -> FooterData {
         model_id: "claude-sonnet".to_owned(),
         provider: None,
         provider_count: 1,
-        thinking_level: pi_ai::ModelThinkingLevel::Medium,
+        thinking_level: tca_ai::ModelThinkingLevel::Medium,
         flags: FooterFlags {
             billing: BillingMode::Metered,
             auto_compact: true,

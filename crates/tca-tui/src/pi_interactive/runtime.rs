@@ -46,7 +46,7 @@ use std::task::Poll;
 use std::time::{Duration, Instant};
 
 use futures::future::{BoxFuture, poll_fn};
-use pi_ai::{AssistantMessage, ImageContent};
+use tca_ai::{AssistantMessage, ImageContent};
 use pi_tui::component::{Component, EventResult, UiEvent};
 use pi_tui::components::editor::{Editor, EditorOptions};
 use pi_tui::keys::{ParsedKeyId, encode_key_event, key_matches_parsed, parse_key_id};
@@ -168,7 +168,7 @@ pub struct SessionFooterSnapshot {
     /// Number of providers in the active model catalog.
     pub provider_count: usize,
     /// Active thinking level.
-    pub thinking_level: pi_ai::ModelThinkingLevel,
+    pub thinking_level: tca_ai::ModelThinkingLevel,
     /// Whether bash execution is running.
     pub bash_running: bool,
     /// Whether billing is covered by an OAuth subscription.
@@ -189,7 +189,7 @@ impl Default for SessionFooterSnapshot {
             context_percent: None,
             provider: None,
             provider_count: 0,
-            thinking_level: pi_ai::ModelThinkingLevel::Off,
+            thinking_level: tca_ai::ModelThinkingLevel::Off,
             bash_running: false,
             subscription: false,
             auto_compact: true,
@@ -274,7 +274,7 @@ pub trait SessionHost: Send + Sync + 'static {
     fn reload(&self) -> BoxFuture<'_, Result<(), String>>;
 
     /// Returns the full transcript for the current session (used on rebind).
-    fn messages(&self) -> Vec<pi_agent::AgentMessage>;
+    fn messages(&self) -> Vec<tca_agent_core::AgentMessage>;
 
     /// Concrete extension host for interactive UI bridging, when enabled.
     fn host_extension_runner(&self) -> Option<Arc<HostExtensionRunner>> {
@@ -3069,7 +3069,7 @@ fn project_footer(view: &mut ViewState, snapshot: &SessionFooterSnapshot) {
     footer.flags.auto_compact = snapshot.auto_compact;
     view.editor.border = if snapshot.bash_running {
         EditorBorder::Bash
-    } else if snapshot.thinking_level == pi_ai::ModelThinkingLevel::Off {
+    } else if snapshot.thinking_level == tca_ai::ModelThinkingLevel::Off {
         EditorBorder::Muted
     } else {
         EditorBorder::Thinking(snapshot.thinking_level)
@@ -3173,7 +3173,7 @@ fn project_event(view: &mut ViewState, event: &AgentSessionEvent) {
     }
 }
 
-fn project_message_start(view: &mut ViewState, message: &pi_agent::AgentMessage) {
+fn project_message_start(view: &mut ViewState, message: &tca_agent_core::AgentMessage) {
     let Some(view_message) = message_view_from_agent(message) else {
         return;
     };
@@ -3192,13 +3192,13 @@ fn project_message_start(view: &mut ViewState, message: &pi_agent::AgentMessage)
 
 fn project_assistant_message(
     view: &mut ViewState,
-    message: &pi_agent::AgentMessage,
+    message: &tca_agent_core::AgentMessage,
     finished: bool,
 ) {
-    let pi_agent::AgentMessage::Llm(boxed) = message else {
+    let tca_agent_core::AgentMessage::Llm(boxed) = message else {
         return;
     };
-    let pi_ai::Message::Assistant(assistant_message) = boxed.as_ref() else {
+    let tca_ai::Message::Assistant(assistant_message) = boxed.as_ref() else {
         return;
     };
 
@@ -3254,7 +3254,7 @@ fn project_tool_start(
 fn project_tool_end(
     view: &mut ViewState,
     tool_call_id: &str,
-    result: &pi_agent::AgentToolResult,
+    result: &tca_agent_core::AgentToolResult,
     is_error: bool,
 ) {
     let phase = if is_error {
@@ -3327,7 +3327,7 @@ fn project_entry(view: &mut ViewState, entry: &crate::core::sessions::SessionEnt
 // Message projection helpers
 // ---------------------------------------------------------------------------
 
-fn project_messages(messages: &[pi_agent::AgentMessage]) -> Vec<MessageView> {
+fn project_messages(messages: &[tca_agent_core::AgentMessage]) -> Vec<MessageView> {
     messages
         .iter()
         .filter_map(message_view_from_agent)
@@ -3365,15 +3365,15 @@ fn apply_display_preferences(
     }
 }
 
-fn message_view_from_agent(message: &pi_agent::AgentMessage) -> Option<MessageView> {
+fn message_view_from_agent(message: &tca_agent_core::AgentMessage) -> Option<MessageView> {
     match message {
-        pi_agent::AgentMessage::Llm(boxed) => match boxed.as_ref() {
-            pi_ai::Message::User(user) => {
+        tca_agent_core::AgentMessage::Llm(boxed) => match boxed.as_ref() {
+            tca_ai::Message::User(user) => {
                 Some(MessageView::User(super::messages::UserMessageView {
                     text: user_message_text(user),
                 }))
             }
-            pi_ai::Message::Assistant(am) => Some(MessageView::Assistant(
+            tca_ai::Message::Assistant(am) => Some(MessageView::Assistant(
                 super::messages::AssistantMessageView {
                     message: am.clone(),
                     hide_thinking: false,
@@ -3381,13 +3381,13 @@ fn message_view_from_agent(message: &pi_agent::AgentMessage) -> Option<MessageVi
                     streaming: false,
                 },
             )),
-            pi_ai::Message::ToolResult(_) => None,
+            tca_ai::Message::ToolResult(_) => None,
         },
-        pi_agent::AgentMessage::Custom(custom) => Some(message_view_from_custom(custom)),
+        tca_agent_core::AgentMessage::Custom(custom) => Some(message_view_from_custom(custom)),
     }
 }
 
-fn message_view_from_custom(custom: &pi_agent::CustomAgentMessage) -> MessageView {
+fn message_view_from_custom(custom: &tca_agent_core::CustomAgentMessage) -> MessageView {
     let text = custom
         .payload
         .get("text")
@@ -3445,7 +3445,7 @@ fn message_view_from_custom(custom: &pi_agent::CustomAgentMessage) -> MessageVie
     }
 }
 
-fn bash_message_view(custom: &pi_agent::CustomAgentMessage, text: &str) -> MessageView {
+fn bash_message_view(custom: &tca_agent_core::CustomAgentMessage, text: &str) -> MessageView {
     let command = custom
         .payload
         .get("command")
@@ -3507,8 +3507,8 @@ fn message_view_from_entry(entry: &crate::core::sessions::SessionEntry) -> Optio
                 crate::core::messages::CustomMessageContent::Blocks(blocks) => blocks
                     .iter()
                     .filter_map(|b| match b {
-                        pi_ai::UserContent::Text(t) => Some(t.text.to_string()),
-                        pi_ai::UserContent::Image(_) => None,
+                        tca_ai::UserContent::Text(t) => Some(t.text.to_string()),
+                        tca_ai::UserContent::Image(_) => None,
                     })
                     .collect::<String>(),
             };
@@ -3530,14 +3530,14 @@ fn message_view_from_entry(entry: &crate::core::sessions::SessionEntry) -> Optio
     }
 }
 
-fn user_message_text(user: &pi_ai::UserMessage) -> String {
+fn user_message_text(user: &tca_ai::UserMessage) -> String {
     match &user.content {
-        pi_ai::UserMessageContent::Text(s) => s.clone(),
-        pi_ai::UserMessageContent::Blocks(blocks) => blocks
+        tca_ai::UserMessageContent::Text(s) => s.clone(),
+        tca_ai::UserMessageContent::Blocks(blocks) => blocks
             .iter()
             .filter_map(|b| match b {
-                pi_ai::UserContent::Text(t) => Some(t.text.to_string()),
-                pi_ai::UserContent::Image(_) => None,
+                tca_ai::UserContent::Text(t) => Some(t.text.to_string()),
+                tca_ai::UserContent::Image(_) => None,
             })
             .collect::<String>(),
     }
@@ -3565,12 +3565,12 @@ fn summarize_tool_args(args: &serde_json::Value) -> String {
 }
 
 fn tool_result_view(
-    result: &pi_agent::AgentToolResult,
+    result: &tca_agent_core::AgentToolResult,
     is_error: bool,
 ) -> super::tool_renderer::ToolResultView {
     let mut text = String::new();
     for content in &result.content {
-        if let pi_ai::ToolResultContent::Text(t) = content {
+        if let tca_ai::ToolResultContent::Text(t) = content {
             if !text.is_empty() {
                 text.push('\n');
             }
@@ -3600,7 +3600,7 @@ fn tool_result_view(
 fn update_tool_message(
     view: &mut ViewState,
     tool_call_id: &str,
-    result: Option<&pi_agent::AgentToolResult>,
+    result: Option<&tca_agent_core::AgentToolResult>,
     is_error: bool,
     phase: super::tool_renderer::ToolPhase,
 ) {
@@ -3780,8 +3780,8 @@ impl SessionHost for AgentSessionHost {
             steering,
             follow_up,
             follow_up_mode: match session.follow_up_mode() {
-                pi_agent::QueueMode::All => super::state::QueueMode::All,
-                pi_agent::QueueMode::OneAtATime => super::state::QueueMode::OneAtATime,
+                tca_agent_core::QueueMode::All => super::state::QueueMode::All,
+                tca_agent_core::QueueMode::OneAtATime => super::state::QueueMode::OneAtATime,
             },
         }
     }
@@ -3914,7 +3914,7 @@ impl SessionHost for AgentSessionHost {
         Box::pin(async move { session.reload().await.map_err(|e| e.to_string()) })
     }
 
-    fn messages(&self) -> Vec<pi_agent::AgentMessage> {
+    fn messages(&self) -> Vec<tca_agent_core::AgentMessage> {
         self.read_session().messages()
     }
 
@@ -4899,7 +4899,7 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use futures::future::BoxFuture;
     use futures::stream::{self, StreamExt};
-    use pi_ai::{
+    use tca_ai::{
         AssistantContent, AssistantMessage, AssistantMessageEvent, Context, DoneReason, Model,
         ModelCost, ModelInput, Provider, ProviderError, StopReason, StreamOptions, TextContent,
     };
@@ -5040,7 +5040,7 @@ mod tests {
             extra: std::collections::BTreeMap::new(),
         };
         let mut done =
-            AssistantMessage::new("test-api", "test-provider", "m", pi_agent::now_millis());
+            AssistantMessage::new("test-api", "test-provider", "m", tca_agent_core::now_millis());
         done.content
             .push(AssistantContent::Text(TextContent::new("ok")));
         done.stop_reason = StopReason::Stop;
@@ -5057,7 +5057,7 @@ mod tests {
                             "test-api",
                             "test-provider",
                             "m",
-                            pi_agent::now_millis(),
+                            tca_agent_core::now_millis(),
                         ),
                     }),
                     Ok(AssistantMessageEvent::Done {
@@ -5071,7 +5071,7 @@ mod tests {
                             "test-api",
                             "test-provider",
                             "m",
-                            pi_agent::now_millis(),
+                            tca_agent_core::now_millis(),
                         ),
                     }),
                     Ok(AssistantMessageEvent::Done {
@@ -5338,7 +5338,7 @@ mod tests {
             })
         }
 
-        fn messages(&self) -> Vec<pi_agent::AgentMessage> {
+        fn messages(&self) -> Vec<tca_agent_core::AgentMessage> {
             Vec::new()
         }
 
@@ -5837,7 +5837,7 @@ mod tests {
                 context_percent: Some(50.0),
                 provider: Some("provider".to_owned()),
                 provider_count: 2,
-                thinking_level: pi_ai::ModelThinkingLevel::High,
+                thinking_level: tca_ai::ModelThinkingLevel::High,
                 subscription: true,
                 auto_compact: false,
                 ..SessionFooterSnapshot::default()
@@ -5855,7 +5855,7 @@ mod tests {
         assert!(!view.footer.flags.auto_compact);
         assert_eq!(
             view.editor.border,
-            EditorBorder::Thinking(pi_ai::ModelThinkingLevel::High)
+            EditorBorder::Thinking(tca_ai::ModelThinkingLevel::High)
         );
     }
 
@@ -6521,7 +6521,7 @@ mod tests {
                     "test-api",
                     "test-provider",
                     "test-model",
-                    pi_agent::now_millis(),
+                    tca_agent_core::now_millis(),
                 ),
                 hide_thinking: false,
                 hidden_thinking_label: "Thinking hidden".to_owned(),
@@ -7035,7 +7035,7 @@ mod tests {
     #[tokio::test]
     async fn project_event_message_start_user_appears_in_chat() {
         let mut view = ViewState::empty();
-        let user = pi_agent::user_text("hi from user", std::iter::empty());
+        let user = tca_agent_core::user_text("hi from user", std::iter::empty());
         project_event(
             &mut view,
             &AgentSessionEvent::MessageStart { message: user },
@@ -7072,7 +7072,7 @@ mod tests {
     fn root_render_clips_overflow_and_keeps_editor_visible() {
         let mut view = ViewState::empty();
         for index in 0..30 {
-            let message = pi_agent::user_text(
+            let message = tca_agent_core::user_text(
                 format!("message {index}: {}", "overflow ".repeat(20)),
                 std::iter::empty(),
             );

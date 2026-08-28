@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use pi_ai::{AssistantMessage, ModelThinkingLevel};
+use tca_ai::{AssistantMessage, ModelThinkingLevel};
 use pi_ext::sanitize::SanitizedSlot;
 use pi_tui::component::EventResult;
 

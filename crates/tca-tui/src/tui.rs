@@ -56,6 +56,8 @@ pub async fn run_tui_pi(
     // pi-tui Editor for unicode-correct input (handles CJK, graphemes, paste)
     let mut editor = Editor::new(&EditorTheme::default(), &EditorOptions::default());
     let queue_shared: Arc<std::sync::Mutex<PromptQueue>> = Arc::new(std::sync::Mutex::new(PromptQueue::new()));
+    // Wrap skills in Arc for shared ownership with run_loop
+    let skills_arc = Arc::new(skills);
     // Wire Editor submit (Enter) → queue; Enter is consumed by Editor as "tui.input.submit" and
     // calls on_submit, not returned as Ignored — previous run_loop checked Ignored+Enter and never fired.
     {
@@ -88,7 +90,7 @@ pub async fn run_tui_pi(
 
     let handler = build_agent_handler(preamble.clone(), toolset.clone(), cfg_model.clone()).await;
 
-    let res = run_loop_pi_shared(&mut terminal, &mut editor, Arc::clone(&queue_shared), &mut messages, &handler).await;
+    let res = run_loop_pi_shared(&mut terminal, &mut editor, Arc::clone(&queue_shared), &mut messages, &handler, Arc::clone(&skills_arc)).await;
 
     disable_raw_mode()?;
     execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
@@ -175,6 +177,7 @@ async fn run_loop_pi_shared<B: ratatui::backend::Backend>(
     queue: Arc<std::sync::Mutex<PromptQueue>>,
     messages: &mut Vec<String>,
     handler: &PromptHandler,
+    skills: Arc<tca_harness::skills::SkillRegistry>,
 ) -> Result<()> {
     use pi_tui::component::{Component, UiEvent};
 
@@ -211,19 +214,22 @@ async fn run_loop_pi_shared<B: ratatui::backend::Backend>(
         };
         if let Some(popped) = pending {
             messages.push(format!("> {}", popped));
-            if popped == "/help" {
-                messages.push("Commands: /help, /skills, /clear, /tools".into());
-            } else if popped == "/clear" {
-                messages.clear();
-            } else if popped == "/tools" {
-                messages.push("Tools: (via agent-core)".into());
-            } else if popped.starts_with('/') {
-                messages.push(format!("Unknown slash: {}", popped));
+            if popped.starts_with('/') {
+                if let Some(out) = crate::slash::dispatch_slash_cli(&popped, &*skills) {
+                    if out == "__CLEAR__" {
+                        messages.clear();
+                    } else {
+                        messages.push(out);
+                    }
+                } else {
+                    messages.push(format!("Unknown slash: {} — type /help", popped));
+                }
             } else {
                 messages.push("🤖 思考中...".to_string());
                 let _ = terminal.draw(|f| draw_ui_pi(f, editor, messages));
                 let reply = handler(popped.clone()).await;
                 messages.pop();
+                // reply already contains 💭/🔧/→ trace from handler
                 messages.push(format!("🤖 {}", reply));
             }
             if messages.len() > 200 {
