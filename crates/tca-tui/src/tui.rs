@@ -35,15 +35,38 @@ pub async fn run_tui_pi(
     cfg_model: String,
     initial_prompt: String,
 ) -> Result<()> {
+    // Build handler early so both TTY and non-TTY can use it
+    let handler = build_agent_handler(preamble.clone(), toolset.clone(), cfg_model.clone()).await;
+    // Wrap skills in Arc for shared ownership with run_loop
+    let skills_arc = Arc::new(skills);
+
     if !std::io::stdout().is_terminal() {
         eprintln!(
             "TUI: preamble len {}, tools {}, skills {}, prompt '{}'",
             preamble.len(),
             toolset.len(),
-            skills.all().len(),
+            skills_arc.all().len(),
             initial_prompt
         );
-        eprintln!("TUI stub: not a TTY, would launch ratatui alt-screen (pi-tui, cfg model {})", cfg_model);
+        eprintln!("TUI non-TTY fallback: no ratatui, running simple REPL (pi-oxidized parity: --tui still works via stdin)");
+        if !initial_prompt.is_empty() {
+            // Single prompt in non-TTY (e.g. cargo run -- --tui "hello" via agent's bash)
+            let reply = handler(initial_prompt.clone()).await;
+            println!("> {}", initial_prompt);
+            println!("{}", reply);
+            return Ok(());
+        }
+        // Interactive stdin loop for non-TTY (so `printf "hello\n" | cargo run -- --tui` works)
+        use std::io::{BufRead, BufReader};
+        let stdin = std::io::stdin();
+        for line in BufReader::new(stdin).lines().flatten() {
+            let trimmed = line.trim().to_string();
+            if trimmed.is_empty() { continue; }
+            if trimmed == "/quit" || trimmed == "/exit" { break; }
+            let reply = handler(trimmed.clone()).await;
+            println!("> {}", trimmed);
+            println!("{}", reply);
+        }
         return Ok(());
     }
 
@@ -56,8 +79,6 @@ pub async fn run_tui_pi(
     // pi-tui Editor for unicode-correct input (handles CJK, graphemes, paste)
     let mut editor = Editor::new(&EditorTheme::default(), &EditorOptions::default());
     let queue_shared: Arc<std::sync::Mutex<PromptQueue>> = Arc::new(std::sync::Mutex::new(PromptQueue::new()));
-    // Wrap skills in Arc for shared ownership with run_loop
-    let skills_arc = Arc::new(skills);
     // Wire Editor submit (Enter) → queue; Enter is consumed by Editor as "tui.input.submit" and
     // calls on_submit, not returned as Ignored — previous run_loop checked Ignored+Enter and never fired.
     {
@@ -87,8 +108,6 @@ pub async fn run_tui_pi(
             qq.push(initial_prompt.clone());
         }
     }
-
-    let handler = build_agent_handler(preamble.clone(), toolset.clone(), cfg_model.clone()).await;
 
     let res = run_loop_pi_shared(&mut terminal, &mut editor, Arc::clone(&queue_shared), &mut messages, &handler, Arc::clone(&skills_arc)).await;
 
@@ -421,10 +440,13 @@ async fn build_agent_handler(
                 let model_id = model_id_for_handler.clone();
                 let prompt_clone = prompt.clone();
                 Box::pin(async move {
+                    eprintln!("handler: prompt={:?} model={}", prompt_clone, model_id);
                     let mut g = agent.lock().await;
                     match g.prompt(prompt).await {
                         Ok(()) => {
+                            eprintln!("handler: prompt ok");
                             let state = g.state();
+                            eprintln!("handler: state messages={}", state.messages.len());
                             // Collect in order: thinking (💭), tool calls (🔧), tool results (→), text
                             // Show full trace, not just last Text — user reported missing thinking/tool display
                             let mut out_lines: Vec<String> = Vec::new();
@@ -514,7 +536,10 @@ async fn build_agent_handler(
                                 out_lines.join("\n")
                             }
                         }
-                        Err(e) => format!("Agent 错误: {e}\n[model={model_id}]"),
+                        Err(e) => {
+                            eprintln!("handler: prompt err: {}", e);
+                            format!("Agent 错误: {e}\n[model={model_id}]")
+                        }
                     }
                 }) as BoxFuture<'static, String>
             })
